@@ -38,11 +38,8 @@ pub fn wdf_object_attributes_init_context_type(
     attributes
 }
 
-// WDF identifies a context type by the address of its info struct, so instances
-// must be stored in a static, never in a const.
 pub struct WdfContextTypeInfo(WDF_OBJECT_CONTEXT_TYPE_INFO);
 
-// SAFETY: never modified, and the only pointer it holds is to a static string
 unsafe impl Sync for WdfContextTypeInfo {}
 
 impl WdfContextTypeInfo {
