@@ -317,7 +317,9 @@ impl PresentStatus {
 
         PresentStatus {
             charging: values.contains("CHRG") || battery_charger_status == "charging",
-            discharging: values.contains("DISCHRG") || battery_charger_status == "discharging",
+            discharging: values.contains("OB")
+                || values.contains("DISCHRG")
+                || battery_charger_status == "discharging",
             ac_present: values.contains("OL"),
             overload: values.contains("OVER"),
             fully_charged: values.contains("HB"),
@@ -510,6 +512,14 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    #[test]
+    fn on_battery_is_discharging() {
+        let status = PresentStatus::from_status("OB LB", "");
+        assert!(status.discharging);
+        assert!(!status.ac_present);
+        assert!(status.below_remaining_capacity_limit);
     }
 
     #[test]
