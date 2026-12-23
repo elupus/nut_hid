@@ -78,10 +78,12 @@ const UPS_REPORT_DESCRIPTOR: &[u8] = &[
     0x27, 0xFF, 0xFF, 0x00, 0x00, //     LOGICAL_MAXIMUM (65534)
     0xB1, 0xA3, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
     0x85, REPORT_ID_RUNTIMETOEMPTY, //     REPORT_ID (13)    
+    0x66, 0x01, 0x10, //     UNIT (SI Linear, Seconds)
     0x09, 0x68, //     USAGE (RunTimeToEmpty)  
     0x81, 0xA3, //     INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
     0x09, 0x68, //     USAGE (RunTimeToEmpty)
     0xB1, 0xA3, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)      
+    0x65, 0x00, //     UNIT (None)
     0x05, 0x84, //     USAGE_PAGE (Power Device)
     0x09, 0x02, //     USAGE (PresentStatus)
     0xA1, 0x02, //     COLLECTION (Logical)
@@ -239,6 +241,11 @@ fn percent_report(value: f64) -> Vec<u8> {
     vec![value.round().clamp(0.0, 100.0) as u8]
 }
 
+fn runtime_report(seconds: f64) -> Vec<u8> {
+    let seconds = seconds.round().clamp(0.0, u16::MAX as f64) as u16;
+    seconds.to_le_bytes().into()
+}
+
 impl NutState {
     fn get_number(&mut self, variable: &str) -> Result<Option<f64>, ClientError> {
         let Some(value) = self.get_str(variable)? else {
@@ -285,7 +292,7 @@ impl NutState {
 
         if let Some(value) = self.get_number("battery.runtime")? {
             self.pending
-                .push_back((REPORT_ID_RUNTIMETOEMPTY, vec![(value / 60.0) as u8]));
+                .push_back((REPORT_ID_RUNTIMETOEMPTY, runtime_report(value)));
         }
 
         let ups_status = self.get_str("ups.status")?.or(Some("".into())).unwrap();
@@ -515,6 +522,9 @@ mod tests {
         assert_eq!(percent_report(99.6), [100]);
         assert_eq!(percent_report(-1.0), [0]);
         assert_eq!(percent_report(120.0), [100]);
+
+        assert_eq!(runtime_report(1380.0), [0x64, 0x05]);
+        assert_eq!(runtime_report(100000.0), [0xFF, 0xFF]);
     }
 
     #[test]
