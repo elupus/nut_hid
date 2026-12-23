@@ -157,7 +157,7 @@ const UPS_REPORT_DESCRIPTOR: &[u8] = &[
     0xC0        // END_COLLECTION
 ];
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[binary_serde_bitfield(order = BitfieldBitOrder::LsbFirst)]
 struct PresentStatus {
     #[bits(1)]
@@ -206,6 +206,7 @@ pub struct NutState {
     pending: VecDeque<(u8, Vec<u8>)>,
     connection: Option<Connection>,
     name: String,
+    status: PresentStatus,
 }
 
 pub struct NutDevice {
@@ -258,6 +259,13 @@ impl NutState {
         Ok(number)
     }
 
+    fn lost_connection_report(&self) -> (u8, Vec<u8>) {
+        (
+            REPORT_ID_PRESENTSTATUS,
+            struct_to_vec(self.status.with_communication_lost()),
+        )
+    }
+
     fn get_str(&mut self, variable: &str) -> Result<Option<String>, ClientError> {
         let connection = self.connection.as_mut().unwrap();
         match connection.get_var(&self.name, variable) {
@@ -301,8 +309,17 @@ impl NutState {
             .or(Some("".into()))
             .unwrap();
 
+        /* no status yet says nothing about line power, so keep what we had */
+        if matches!(ups_status.trim(), "" | "WAIT") {
+            debug!("No ups status available");
+            let report = self.lost_connection_report();
+            self.pending.push_back(report);
+            return Ok(());
+        }
+
         let present_status = PresentStatus::from_status(&ups_status, &battery_charger_status);
         debug!("Present status: {:?}", present_status);
+        self.status = present_status;
 
         self.pending
             .push_back((REPORT_ID_PRESENTSTATUS, struct_to_vec(present_status)));
@@ -311,6 +328,21 @@ impl NutState {
 }
 
 impl PresentStatus {
+    fn unknown() -> PresentStatus {
+        PresentStatus {
+            ac_present: true,
+            communication_lost: true,
+            ..Default::default()
+        }
+    }
+
+    fn with_communication_lost(self) -> PresentStatus {
+        PresentStatus {
+            communication_lost: true,
+            ..self
+        }
+    }
+
     fn from_status(ups_status: &str, battery_charger_status: &str) -> PresentStatus {
         let fields = ups_status.split(' ');
         let values = HashSet::<&str>::from_iter(fields);
@@ -334,18 +366,6 @@ impl PresentStatus {
     }
 }
 
-impl NutDevice {
-    fn lost_connection_report() -> (u8, Vec<u8>) {
-        (
-            REPORT_ID_PRESENTSTATUS,
-            struct_to_vec(PresentStatus {
-                communication_lost: true,
-                ..Default::default()
-            }),
-        )
-    }
-}
-
 impl Device for NutDevice {
     fn data(&self) -> &RwLock<DeviceData> {
         &self.device
@@ -365,7 +385,7 @@ impl Device for NutDevice {
             let (connection, name) = match connect(&self.device_config) {
                 Err(err) => {
                     error!("Failed to connect {:?}", err);
-                    return Some(NutDevice::lost_connection_report());
+                    return Some(state.lost_connection_report());
                 }
                 Ok((connection, name)) => (connection, name),
             };
@@ -382,7 +402,7 @@ impl Device for NutDevice {
             }
 
             state.pending.clear();
-            return Some(NutDevice::lost_connection_report());
+            return Some(state.lost_connection_report());
         }
 
         state.pending.pop_front()
@@ -419,10 +439,7 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
         .reports
         .insert(REPORT_ID_IDENTIFICAITON, struct_to_vec(identification));
 
-    let status = PresentStatus {
-        communication_lost: true,
-        ..Default::default()
-    };
+    let status = PresentStatus::unknown();
 
     device
         .reports
@@ -443,6 +460,7 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
             connection: None,
             name: "".into(),
             pending: VecDeque::new(),
+            status,
         }
         .into(),
     }
@@ -535,6 +553,31 @@ mod tests {
 
         assert_eq!(runtime_report(1380.0), [0x64, 0x05]);
         assert_eq!(runtime_report(100000.0), [0xFF, 0xFF]);
+    }
+
+    #[test]
+    fn lost_connection_keeps_last_status() {
+        let device = new_nut_device(DeviceConfig::default());
+        let mut state = device.state.lock().unwrap();
+
+        /* never connected: line power, no battery, communication lost */
+        assert_eq!(
+            state.lost_connection_report(),
+            (REPORT_ID_PRESENTSTATUS, vec![0x04, 0x10])
+        );
+
+        for ups_status in ["OL CHRG", "OB"] {
+            let last = PresentStatus::from_status(ups_status, "");
+            state.status = last;
+            let expected = PresentStatus {
+                communication_lost: true,
+                ..last
+            };
+            assert_eq!(
+                state.lost_connection_report(),
+                (REPORT_ID_PRESENTSTATUS, struct_to_vec(expected))
+            );
+        }
     }
 
     #[test]
