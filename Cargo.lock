@@ -507,8 +507,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rups"
 version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31a74f1c83e17a2560ca4c1f104a54a7b1fd9e44c7c078edace864e98a88c045"
+source = "git+https://github.com/elupus/nut-rs.git?branch=blocking-io-timeout#628797190e420f1d7f15e31c2fd3b51a8f41dc1a"
 dependencies = [
  "shell-words",
 ]
