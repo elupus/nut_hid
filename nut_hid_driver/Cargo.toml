@@ -4,15 +4,15 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-log = "0.4.27"
-wdk = "0.3.1"
-wdk-alloc = "0.3.1"
-wdk-panic = "0.3.1"
-wdk-sys = { version = "0.4.0", features = ["hid"] }
+log = "0.4.35"
+wdk = "0.5.0"
+wdk-alloc = "0.4.2"
+wdk-panic = "0.5.0"
+wdk-sys = { version = "0.5.2", features = ["hid"] }
 nut_hid_device = { path = "../nut_hid_device" }
 
 [build-dependencies]
-wdk-build = "0.4.0"
+wdk-build = "0.6.0"
 
 [lib]
 crate-type = ["cdylib"]
