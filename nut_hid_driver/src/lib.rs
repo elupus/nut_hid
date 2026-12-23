@@ -32,8 +32,10 @@ struct AutoDropHandle(Option<JoinHandle<()>>);
 impl Drop for AutoDropHandle {
     fn drop(&mut self) {
         debug!("Joining thread");
-        self.0.take().unwrap().join().unwrap();
-        debug!("Thread joined");
+        match self.0.take().unwrap().join() {
+            Ok(()) => debug!("Thread joined"),
+            Err(_) => warn!("Worker thread had panicked"),
+        }
     }
 }
 
