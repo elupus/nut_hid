@@ -297,7 +297,7 @@ impl NutState {
 
         let ups_status = self.get_str("ups.status")?.or(Some("".into())).unwrap();
         let battery_charger_status = self
-            .get_str("battery_charger_status")?
+            .get_str("battery.charger.status")?
             .or(Some("".into()))
             .unwrap();
 
