@@ -38,15 +38,26 @@ pub fn wdf_object_attributes_init_context_type(
     attributes
 }
 
-pub const fn wdf_object_context_type_info_get<T: WdfContext>(
-    name: &'static CStr,
-) -> WDF_OBJECT_CONTEXT_TYPE_INFO {
-    WDF_OBJECT_CONTEXT_TYPE_INFO {
-        Size: core::mem::size_of::<WDF_OBJECT_CONTEXT_TYPE_INFO>() as ULONG,
-        ContextName: name.as_ptr(),
-        ContextSize: core::mem::size_of::<Option<T::Type>>(),
-        UniqueType: std::ptr::null(),
-        EvtDriverGetUniqueContextType: None,
+// WDF identifies a context type by the address of its info struct, so instances
+// must be stored in a static, never in a const.
+pub struct WdfContextTypeInfo(WDF_OBJECT_CONTEXT_TYPE_INFO);
+
+// SAFETY: never modified, and the only pointer it holds is to a static string
+unsafe impl Sync for WdfContextTypeInfo {}
+
+impl WdfContextTypeInfo {
+    pub const fn new<T: WdfContext>(name: &'static CStr) -> Self {
+        Self(WDF_OBJECT_CONTEXT_TYPE_INFO {
+            Size: core::mem::size_of::<WDF_OBJECT_CONTEXT_TYPE_INFO>() as ULONG,
+            ContextName: name.as_ptr(),
+            ContextSize: core::mem::size_of::<Option<T::Type>>(),
+            UniqueType: std::ptr::null(),
+            EvtDriverGetUniqueContextType: None,
+        })
+    }
+
+    pub const fn get(&'static self) -> &'static WDF_OBJECT_CONTEXT_TYPE_INFO {
+        &self.0
     }
 }
 
