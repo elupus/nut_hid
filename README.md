@@ -25,17 +25,20 @@ src/                    # Driver source code
 ## Building
 
 1. **Prerequisites:**
-   - Rust nightly toolchain
+   - Rust stable toolchain (1.91 or later)
    - Windows Driver Kit (WDK)
    - [windows-drivers-rs](https://github.com/microsoft/windows-drivers-rs) dependencies
+   - [cargo-wdk](https://crates.io/crates/cargo-wdk): `cargo install cargo-wdk --locked`
 
 2. **Build the driver and CLI:**
 
 
-   Ensure you have activate a WDK build shell then:
+   Ensure you have activated a WDK build shell, then from the repository root:
    ```bat
-   cargo make
+   cargo wdk build
    ```
+
+   The signed driver package is written to `target\debug\nut_hid_driver_package`.
 
 ## Installation
 
