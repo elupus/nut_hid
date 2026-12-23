@@ -231,12 +231,24 @@ fn connect(config: &DeviceConfig) -> Result<(Connection, String), ClientError> {
     Ok((connection, name.clone()))
 }
 
+fn parse_number(value: &str) -> Option<f64> {
+    value.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+fn percent_report(value: f64) -> Vec<u8> {
+    vec![value.round().clamp(0.0, 100.0) as u8]
+}
+
 impl NutState {
-    fn get_u8(&mut self, variable: &str) -> Result<Option<u8>, ClientError> {
-        if let Some(value) = self.get_str(variable)? {
-            return Ok(u8::from_str_radix(&value, 10).ok());
+    fn get_number(&mut self, variable: &str) -> Result<Option<f64>, ClientError> {
+        let Some(value) = self.get_str(variable)? else {
+            return Ok(None);
+        };
+        let number = parse_number(&value);
+        if number.is_none() {
+            warn!("Ignoring non numeric value for {}: {:?}", variable, value);
         }
-        Ok(None)
+        Ok(number)
     }
 
     fn get_str(&mut self, variable: &str) -> Result<Option<String>, ClientError> {
@@ -261,19 +273,19 @@ impl NutState {
     }
 
     fn update(&mut self) -> Result<(), ClientError> {
-        if let Some(value) = self.get_u8("battery.charge")? {
+        if let Some(value) = self.get_number("battery.charge")? {
             self.pending
-                .push_back((REPORT_ID_REMAININGCAPACITY, vec![value]));
+                .push_back((REPORT_ID_REMAININGCAPACITY, percent_report(value)));
         }
 
-        if let Some(value) = self.get_u8("battery.charge.low")? {
+        if let Some(value) = self.get_number("battery.charge.low")? {
             self.pending
-                .push_back((REPORT_ID_REMNCAPACITYLIMIT, vec![value]));
+                .push_back((REPORT_ID_REMNCAPACITYLIMIT, percent_report(value)));
         }
 
-        if let Some(value) = self.get_u8("battery.runtime")? {
+        if let Some(value) = self.get_number("battery.runtime")? {
             self.pending
-                .push_back((REPORT_ID_RUNTIMETOEMPTY, vec![value / 60]));
+                .push_back((REPORT_ID_RUNTIMETOEMPTY, vec![(value / 60.0) as u8]));
         }
 
         let ups_status = self.get_str("ups.status")?.or(Some("".into())).unwrap();
@@ -491,6 +503,18 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    #[test]
+    fn numbers_to_reports() {
+        assert_eq!(parse_number("100.0"), Some(100.0));
+        assert_eq!(parse_number(" 42 "), Some(42.0));
+        assert_eq!(parse_number("nan"), None);
+        assert_eq!(parse_number(""), None);
+
+        assert_eq!(percent_report(99.6), [100]);
+        assert_eq!(percent_report(-1.0), [0]);
+        assert_eq!(percent_report(120.0), [100]);
     }
 
     #[test]
