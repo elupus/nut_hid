@@ -21,3 +21,8 @@ pub const TEMPORARY_INSTANCE_ID: PCWSTR = w!("SWD\\NutHidEnumerator\\NutHidInsta
 pub const PERMANENT_INSTANCE_ID: PCWSTR = w!("ROOT\\NutHidDevice\\0000");
 pub const DEVICE_DESCRIPTION: PCWSTR = w!("NUT Hid Device");
 pub const PARENT_DEVICE_INSTANCE: PCWSTR = w!("HTREE\\ROOT\\0");
+
+pub const EVENT_SOURCE_KEY: PCWSTR =
+    w!("SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application\\NutHid");
+/// Comes with windows and has generic messages that show the text as is
+pub const EVENT_MESSAGE_FILE: PCWSTR = w!("%SystemRoot%\\System32\\EventCreate.exe");

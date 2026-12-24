@@ -415,6 +415,7 @@ dependencies = [
  "wdk-build",
  "wdk-panic",
  "wdk-sys",
+ "windows 0.101.0",
 ]
 
 [[package]]

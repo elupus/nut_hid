@@ -224,6 +224,8 @@ pub struct NutState {
     seen_normal_status: bool,
     low_charge_since: Option<Instant>,
     lost_contact_since: Option<Instant>,
+    lost_contact_expired: bool,
+    ignored_forced_shutdown: bool,
 }
 
 pub struct NutDevice {
@@ -291,13 +293,18 @@ impl NutState {
         )
     }
 
-    fn push_lost_connection(&mut self) {
+    fn push_lost_connection(&mut self, reason: &str) {
+        if self.lost_contact_since.is_none() {
+            warn!(target: EVENT_TARGET, "No contact with the UPS: {reason}");
+        }
         let since = self.lost_contact_since.get_or_insert_with(Instant::now);
         let expired = since.elapsed() >= LOST_CONTACT_TIME;
-        let on_battery = self.status.discharging && !self.status.ac_present;
 
-        if expired && on_battery {
-            warn!("Lost contact while on battery, reporting empty battery");
+        if expired && self.status.on_battery() {
+            if !self.lost_contact_expired {
+                error!(target: EVENT_TARGET, "Lost contact while on battery, reporting an empty battery");
+                self.lost_contact_expired = true;
+            }
             self.pending
                 .push_back((REPORT_ID_REMAININGCAPACITY, percent_report(0.0)));
         }
@@ -334,6 +341,24 @@ impl NutState {
         self.seen_normal_status || self.started.elapsed() >= FORCED_SHUTDOWN_DELAY
     }
 
+    fn log_changes(&self, status: &PresentStatus, charge: Option<f64>) {
+        let first = self.status == PresentStatus::unknown();
+
+        if first || self.lost_contact_since.is_some() {
+            info!(target: EVENT_TARGET, "Contact with the UPS established");
+        }
+        if status.shutdown_imminent {
+            if !self.status.shutdown_imminent {
+                error!(target: EVENT_TARGET, "NUT forces a shutdown, reporting an empty battery");
+            }
+        } else if status.on_battery() && !self.status.on_battery() {
+            let charge = charge.map_or("unknown".into(), |charge| format!("{charge}%"));
+            warn!(target: EVENT_TARGET, "UPS is on battery, charge {charge}");
+        } else if self.status.on_battery() && !status.on_battery() {
+            info!(target: EVENT_TARGET, "UPS is back on mains");
+        }
+    }
+
     fn accept_charge(&mut self, charge: f64, low_battery: bool) -> bool {
         if charge > LOW_CHARGE {
             self.low_charge_since = None;
@@ -353,7 +378,10 @@ impl NutState {
         let ups_status = if self.accept_forced_shutdown(&ups_status) {
             ups_status
         } else {
-            warn!("Ignoring forced shutdown set before we started");
+            if !self.ignored_forced_shutdown {
+                warn!(target: EVENT_TARGET, "Ignoring a forced shutdown that was set before we started");
+                self.ignored_forced_shutdown = true;
+            }
             without_forced_shutdown(&ups_status)
         };
 
@@ -365,9 +393,10 @@ impl NutState {
         } else {
             let low_battery = present_status.below_remaining_capacity_limit;
             self.get_number("battery.charge")?.filter(|charge| {
+                let first = self.low_charge_since.is_none();
                 let accept = self.accept_charge(*charge, low_battery);
-                if !accept {
-                    warn!("Waiting for low charge to be confirmed: {charge}");
+                if first && !accept {
+                    warn!(target: EVENT_TARGET, "Waiting for a low charge of {charge}% to be confirmed");
                 }
                 accept
             })
@@ -391,13 +420,15 @@ impl NutState {
         /* no status yet says nothing about line power, so keep what we had */
         if matches!(ups_status.trim(), "" | "WAIT") {
             debug!("No ups status available");
-            self.push_lost_connection();
+            self.push_lost_connection("no status available");
             return Ok(());
         }
 
         debug!("Present status: {:?}", present_status);
+        self.log_changes(&present_status, charge);
         self.status = present_status;
         self.lost_contact_since = None;
+        self.lost_contact_expired = false;
 
         self.pending
             .push_back((REPORT_ID_PRESENTSTATUS, struct_to_vec(present_status)));
@@ -412,6 +443,10 @@ impl PresentStatus {
             communication_lost: true,
             ..Default::default()
         }
+    }
+
+    fn on_battery(&self) -> bool {
+        self.discharging && !self.ac_present
     }
 
     fn with_communication_lost(self) -> PresentStatus {
@@ -467,7 +502,7 @@ impl Device for NutDevice {
             let (connection, name) = match connect(&self.device_config) {
                 Err(err) => {
                     error!("Failed to connect {:?}", err);
-                    state.push_lost_connection();
+                    state.push_lost_connection(&err.to_string());
                     return state.pending.pop_front();
                 }
                 Ok((connection, name)) => (connection, name),
@@ -478,6 +513,7 @@ impl Device for NutDevice {
 
         if let Err(err) = state.update() {
             error!("Failed to update state: {}", err);
+            let reason = err.to_string();
             let connection = state.connection.take().unwrap();
 
             if let Err(err) = connection.close() {
@@ -485,7 +521,7 @@ impl Device for NutDevice {
             }
 
             state.pending.clear();
-            state.push_lost_connection();
+            state.push_lost_connection(&reason);
         }
 
         state.pending.pop_front()
@@ -548,6 +584,8 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
             seen_normal_status: false,
             low_charge_since: None,
             lost_contact_since: None,
+            lost_contact_expired: false,
+            ignored_forced_shutdown: false,
         }
         .into(),
     }
@@ -712,6 +750,8 @@ mod tests {
             seen_normal_status: false,
             low_charge_since: None,
             lost_contact_since: None,
+            lost_contact_expired: false,
+            ignored_forced_shutdown: false,
         }
     }
 
@@ -772,7 +812,7 @@ mod tests {
             let mut state = state_started(Duration::ZERO);
             state.status = status;
             state.lost_contact_since = lost_contact_since;
-            state.push_lost_connection();
+            state.push_lost_connection("test");
             let empty = (REPORT_ID_REMAININGCAPACITY, vec![0]);
             assert_eq!(state.pending.contains(&empty), expected, "{status:?}");
         }

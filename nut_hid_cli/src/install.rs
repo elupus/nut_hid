@@ -5,10 +5,16 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     DIINSTALLDRIVER_FLAGS, DIUNINSTALLDRIVER_FLAGS, DiInstallDriverW, DiUninstallDriverW,
     SP_COPY_STYLE, SPOST_NONE, SetupCopyOEMInfW,
 };
-use windows::Win32::Foundation::{ERROR_NO_MORE_ITEMS, MAX_PATH};
-use windows::core::{BOOL, HSTRING, PCWSTR, Result};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, MAX_PATH};
+use windows::Win32::System::EventLog::{
+    EVENTLOG_ERROR_TYPE, EVENTLOG_INFORMATION_TYPE, EVENTLOG_WARNING_TYPE,
+};
+use windows::Win32::System::Registry::{
+    HKEY_LOCAL_MACHINE, REG_DWORD, REG_EXPAND_SZ, RegDeleteTreeW, RegSetKeyValueW,
+};
+use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
-use crate::constants::HARDWARE_ID;
+use crate::constants::{EVENT_MESSAGE_FILE, EVENT_SOURCE_KEY, HARDWARE_ID};
 
 const INF_NAME: &str = "nut_hid_driver.inf";
 
@@ -71,6 +77,39 @@ fn uninstall_driver(path: &Path) -> Result<bool> {
     Ok(need_reboot.as_bool())
 }
 
+fn register_event_source() -> Result<()> {
+    let types = EVENTLOG_ERROR_TYPE.0 | EVENTLOG_WARNING_TYPE.0 | EVENTLOG_INFORMATION_TYPE.0;
+    let types = u32::from(types);
+    unsafe {
+        let file_size = (EVENT_MESSAGE_FILE.len() + 1) * size_of::<u16>();
+        RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            EVENT_SOURCE_KEY,
+            w!("EventMessageFile"),
+            REG_EXPAND_SZ.0,
+            Some(EVENT_MESSAGE_FILE.as_ptr().cast()),
+            file_size as u32,
+        )
+        .ok()?;
+        RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            EVENT_SOURCE_KEY,
+            w!("TypesSupported"),
+            REG_DWORD.0,
+            Some((&raw const types).cast()),
+            size_of::<u32>() as u32,
+        )
+        .ok()
+    }
+}
+
+fn unregister_event_source() -> Result<()> {
+    match unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, EVENT_SOURCE_KEY) } {
+        ERROR_FILE_NOT_FOUND => Ok(()),
+        result => result.ok(),
+    }
+}
+
 fn print_result(message: &str, need_reboot: bool) {
     if need_reboot {
         println!("{message}, reboot required to complete");
@@ -86,6 +125,7 @@ pub fn install(inf: Option<PathBuf>) -> Result<()> {
     let inf = HSTRING::from(inf.as_os_str());
     let published = add_to_driver_store(&inf)?;
     println!("Driver published as {}", published.display());
+    register_event_source()?;
 
     let mut need_reboot = BOOL::default();
     match unsafe { DiInstallDriverW(None, &inf, DIINSTALLDRIVER_FLAGS(0), Some(&mut need_reboot)) }
@@ -118,6 +158,8 @@ pub fn install(inf: Option<PathBuf>) -> Result<()> {
 }
 
 pub fn uninstall() -> Result<()> {
+    unregister_event_source()?;
+
     let drivers = installed_drivers()?;
     if drivers.is_empty() {
         println!("No driver to remove");

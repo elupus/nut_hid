@@ -219,7 +219,10 @@ extern "C" fn evt_driver_device_add(
         Err(status) => return status,
         Ok(device_config) => device_config,
     };
-    info!("Got device config {:?}", device_config);
+    info!(
+        target: nut_hid_device::constants::EVENT_TARGET,
+        "Starting with backend {}, {}:{}", device_config.backend, device_config.host, device_config.port
+    );
 
     debug!("Creating default queue");
     let _queue = match create_default_queue(device) {

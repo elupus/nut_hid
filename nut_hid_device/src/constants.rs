@@ -5,3 +5,6 @@ pub const NUT_HID_VERSION: u16 = 0x0101;
 pub const NUT_HID_MANUFACTURER: &str = "MLC Microline Consulting AB";
 pub const NUT_HID_SERIALNUMBER: &str = "0";
 pub const NUT_HID_PRODUCT: &str = "nut hid device";
+
+/// Log target of messages meant for the windows event log
+pub const EVENT_TARGET: &str = "event";
