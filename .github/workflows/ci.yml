@@ -2,7 +2,10 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
   pull_request:
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -30,6 +33,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Take the version from the tag
+        if: github.event_name == 'release'
+        run: |
+          if ($env:GITHUB_REF_NAME -notmatch '^v((\d+\.\d+\.\d+)(-[\w.-]+)?)$') {
+            throw "Tag $env:GITHUB_REF_NAME is not a version like v1.2.3 or v1.2.3-beta.1"
+          }
+          "NUT_HID_VERSION=$($Matches[1])" >> $env:GITHUB_ENV
+          "STAMPINF_VERSION=$($Matches[2]).0" >> $env:GITHUB_ENV
       - run: cargo install cargo-wdk --version 0.2.0 --locked
       - run: cargo wdk build --locked --profile release
       - name: Collect package
@@ -41,3 +52,23 @@ jobs:
           name: nut_hid-x64-test-signed
           path: package
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'release'
+    needs: [check, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nut_hid-x64-test-signed
+          path: package
+      - name: Add package to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          file="nut_hid-$GITHUB_REF_NAME-x64-test-signed.zip"
+          zip -rj "$file" package
+          gh release upload "$GITHUB_REF_NAME" "$file"

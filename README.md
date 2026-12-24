@@ -42,6 +42,18 @@ src/                    # Driver source code
 
 ## Installation
 
+1. **Trust the test certificate:**
+
+   Releases are signed with a test certificate, which is different for every release. Unpack the
+   release, then from an administrator prompt in that folder:
+
+   ```bat
+   certutil -addstore Root WDRLocalTestCert.cer
+   certutil -addstore TrustedPublisher WDRLocalTestCert.cer
+   ```
+
+   This computer then trusts everything signed with that certificate. To undo it, run
+   `certutil -delstore` with the same store names and the certificate's serial number.
 
 2. **Install the driver:**
 
