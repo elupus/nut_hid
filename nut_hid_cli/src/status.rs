@@ -16,6 +16,7 @@ use windows::Win32::Devices::Properties::{
 use windows::Win32::Foundation::{DEVPROPKEY, HANDLE, MAX_PATH};
 use windows::core::{HSTRING, Result};
 
+use crate::battery;
 use crate::constants::*;
 use crate::install::installed_drivers;
 
@@ -291,5 +292,6 @@ pub fn status() -> Result<()> {
             None => print_field("UPS", "unknown, can't open the device"),
         }
     }
+    battery::warn_if_not_shutting_down();
     Ok(())
 }

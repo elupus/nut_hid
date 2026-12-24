@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::{ffi::c_void, thread::sleep, time::Duration};
 
+mod battery;
 mod constants;
 mod device;
 mod install;
@@ -188,7 +189,9 @@ fn create(args: CreateArgs) -> windows::core::Result<()> {
             device::delete()?;
         }
         update_password(&args.username)?;
-        return device::create_permanent(&properties);
+        device::create_permanent(&properties)?;
+        battery::warn_if_not_shutting_down();
+        return Ok(());
     };
 
     if device::Device::open(PERMANENT_INSTANCE_ID)?.is_some() {

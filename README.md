@@ -67,6 +67,9 @@ src/                    # Driver source code
    nut_hid_cli status
    ```
 
+   Windows decides what happens when the battery is critical. `status` warns if this computer
+   isn't set to shut down or hibernate then, and shows how to change it.
+
    If something is wrong, `nut_hid_cli report > report.txt` collects what is useful for a bug
    report. It has no passwords, and serial numbers are hidden, but look through it before you
    share it. It does have the names of your NUT server and NUT user.
