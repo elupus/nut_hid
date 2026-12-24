@@ -46,7 +46,7 @@ src/                    # Driver source code
 2. **Install the driver:**
 
    ```bat
-   pnputil.exe /add-driver nut_hid_driver.inf /install
+   nut_hid_cli install
    ```
 
 3. **Add a virtual device:**
@@ -59,6 +59,12 @@ src/                    # Driver source code
 
    ```bat
    nut_hid_cli delete
+   ```
+
+5. **Remove the device and the driver:**
+
+   ```bat
+   nut_hid_cli uninstall
    ```
 
 ## Usage

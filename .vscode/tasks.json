@@ -28,7 +28,8 @@
             "command": "ssh",
             "args": [
                 "${config:nut-hid.target_host}",
-                "${config:nut-hid.target_path}\\install.bat"
+                "${config:nut-hid.target_path}\\nut_hid_cli.exe",
+                "install"
             ],
             "problemMatcher": []
         },

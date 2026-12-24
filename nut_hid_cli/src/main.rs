@@ -1,8 +1,10 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::{ffi::c_void, thread::sleep, time::Duration};
 
 mod constants;
+mod install;
 mod properties;
 use constants::*;
 use properties::*;
@@ -62,6 +64,15 @@ enum Commands {
 
     /// Delete the created device
     Delete,
+
+    /// Install the driver and remove other versions of it
+    Install {
+        /// Driver to install, defaults to the one next to this program
+        inf: Option<PathBuf>,
+    },
+
+    /// Delete the created device and remove the driver
+    Uninstall,
 }
 
 struct HswDevice {
@@ -223,18 +234,31 @@ fn delete() -> windows::core::Result<()> {
     Ok(())
 }
 
+/// Windows only has messages for the setup errors (0xE000xxxx) in their HRESULT form
+fn describe_error(err: &windows::core::Error) -> String {
+    let code = err.code().0 as u32;
+    if code & 0xFFFF_0000 == 0xE000_0000 {
+        let code = HRESULT((0x800F_0000 | (code & 0xFFFF)) as i32);
+        return windows::core::Error::from(code).to_string();
+    }
+    err.to_string()
+}
+
 fn main() {
     let args = Cli::parse();
 
-    match args.command {
+    let result = match args.command {
         Commands::Create(create_args) => {
             create(create_args);
+            Ok(())
         }
-        Commands::Delete => {
-            if let Err(err) = delete() {
-                eprintln!("Failed to delete device: {err}");
-                std::process::exit(1);
-            }
-        }
+        Commands::Delete => delete(),
+        Commands::Install { inf } => install::install(inf),
+        Commands::Uninstall => delete().and_then(|_| install::uninstall()),
+    };
+
+    if let Err(err) = result {
+        eprintln!("Failed: {}", describe_error(&err));
+        std::process::exit(1);
     }
 }
