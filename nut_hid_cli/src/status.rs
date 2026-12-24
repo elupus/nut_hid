@@ -45,22 +45,19 @@ struct DevNode {
 
 impl DevNode {
     fn find() -> Option<Self> {
-        let locate = |flags| {
-            let mut instance = 0;
-            let result = unsafe { CM_Locate_DevNodeW(&mut instance, DEVICE_INSTANCE_ID, flags) };
-            (result == CR_SUCCESS).then_some(instance)
-        };
-
-        if let Some(instance) = locate(CM_LOCATE_DEVNODE_NORMAL) {
-            return Some(Self {
-                instance,
-                present: true,
-            });
+        for (flags, present) in [
+            (CM_LOCATE_DEVNODE_NORMAL, true),
+            (CM_LOCATE_DEVNODE_PHANTOM, false),
+        ] {
+            for id in [PERMANENT_INSTANCE_ID, TEMPORARY_INSTANCE_ID] {
+                let mut instance = 0;
+                let result = unsafe { CM_Locate_DevNodeW(&mut instance, id, flags) };
+                if result == CR_SUCCESS {
+                    return Some(Self { instance, present });
+                }
+            }
         }
-        locate(CM_LOCATE_DEVNODE_PHANTOM).map(|instance| Self {
-            instance,
-            present: false,
-        })
+        None
     }
 
     fn property(&self, key: &DEVPROPKEY) -> Option<Vec<u8>> {

@@ -35,7 +35,6 @@ Include=MsHidUmdf.inf
 Needs=MsHidUmdf.NT
 Include=WUDFRD.inf
 Needs=WUDFRD_LowerFilter.NT
-AddProperty=NutHidDriver_AddProperty
 
 [NutHidDriver.NT.hw]
 Include=MsHidUmdf.inf
@@ -66,11 +65,6 @@ UmdfHostProcessSharing=ProcessSharingDisabled
 UmdfLibraryVersion=$UMDFVERSION$
 ServiceBinary="%13%\nut_hid_driver.dll"
 
-[NutHidDriver_AddProperty]
-{%DEVPROP_NUTHID_GUID%}, 2, 18,, "localhost"
-{%DEVPROP_NUTHID_GUID%}, 4, 18,, "nut"
-
-
 ; ================= copy files =====================
 
 [UMDriverCopy]
@@ -85,4 +79,3 @@ ClassName          ="NUT HID"
 Disk_Description   ="NUT HID Installation Disk"
 DeviceDesc         ="NUT HID Device"
 WudfRdDisplayName  ="Windows Driver Foundation - User-mode Driver Framework Reflector"
-DEVPROP_NUTHID_GUID = "53c0d411-cfb1-4d29-8f81-e705f3ac17a1"

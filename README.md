@@ -55,6 +55,8 @@ src/                    # Driver source code
    nut_hid_cli create --backend nut --host <NUT_HOST> --port <NUT_PORT>
    ```
 
+   The device is kept after a restart. Run `create` again to change its settings.
+
 4. **Check that it works:**
 
    ```bat

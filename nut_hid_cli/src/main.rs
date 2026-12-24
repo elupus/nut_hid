@@ -4,23 +4,20 @@ use std::sync::mpsc::{Sender, channel};
 use std::{ffi::c_void, thread::sleep, time::Duration};
 
 mod constants;
+mod device;
 mod install;
 mod properties;
 mod status;
 use constants::*;
 use properties::*;
 
-use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    DiUninstallDevice, SP_DEVINFO_DATA, SetupDiCreateDeviceInfoList, SetupDiOpenDeviceInfoW,
-};
 use windows::Win32::Devices::Enumeration::Pnp::SwDeviceClose;
-use windows::Win32::Foundation::{ERROR_NO_SUCH_DEVINST, HWND, S_OK};
-use windows::core::{BOOL, Owned};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_NOT_FOUND, S_OK};
 use windows::{
     Win32::Devices::Enumeration::Pnp::{
         HSWDEVICE, SW_DEVICE_CREATE_INFO, SW_DEVICE_LIFETIME, SWDeviceCapabilitiesDriverRequired,
         SWDeviceCapabilitiesRemovable, SWDeviceCapabilitiesSilentInstall, SWDeviceLifetimeHandle,
-        SWDeviceLifetimeParentPresent, SwDeviceCreate, SwDeviceSetLifetime,
+        SwDeviceCreate, SwDeviceSetLifetime,
     },
     core::HRESULT,
 };
@@ -53,14 +50,14 @@ struct CreateArgs {
     #[arg(long, default_value_t = 3493)]
     port: u32,
 
-    /// How long to wait before removing device
+    /// Create a temporary device and remove it after this many seconds
     #[arg(long)]
     delay: Option<u64>,
 }
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Create a new device
+    /// Create the device, or change the settings of it
     Create(CreateArgs),
 
     /// Delete the created device
@@ -153,9 +150,7 @@ impl HswDevice {
     }
 }
 
-fn create(args: CreateArgs) {
-    println!("Creating device");
-
+fn create(args: CreateArgs) -> windows::core::Result<()> {
     let mut properties = PropertiesStore::new();
 
     properties.add_string(DEVPROP_NUTHID_GUID, DEVPROP_NUTHID_KEY_HOST, &args.host);
@@ -166,7 +161,32 @@ fn create(args: CreateArgs) {
     );
     properties.add_u32(DEVPROP_NUTHID_GUID, DEVPROP_NUTHID_KEY_PORT, args.port);
 
-    println!("With properties {:?}", properties);
+    if install::installed_drivers()?.is_empty() {
+        return Err(windows::core::Error::new(
+            ERROR_NOT_FOUND.to_hresult(),
+            "The driver is not installed, run install first",
+        ));
+    }
+
+    let Some(delay) = args.delay else {
+        if device::Device::open(TEMPORARY_INSTANCE_ID)?.is_some() {
+            device::delete()?;
+        }
+        return device::create_permanent(&properties);
+    };
+
+    if device::Device::open(PERMANENT_INSTANCE_ID)?.is_some() {
+        return Err(windows::core::Error::new(
+            ERROR_ALREADY_EXISTS.to_hresult(),
+            "There is already a permanent device, delete it first",
+        ));
+    }
+    create_temporary(&properties, delay);
+    Ok(())
+}
+
+fn create_temporary(properties: &PropertiesStore, delay: u64) {
+    println!("Creating temporary device");
 
     let info = SW_DEVICE_CREATE_INFO {
         cbSize: size_of::<SW_DEVICE_CREATE_INFO>() as u32,
@@ -186,7 +206,7 @@ fn create(args: CreateArgs) {
         ENUMERATOR_NAME,
         PARENT_DEVICE_INSTANCE,
         &info,
-        &properties,
+        properties,
         sender.into(),
     )
     .unwrap();
@@ -197,45 +217,10 @@ fn create(args: CreateArgs) {
         .unwrap()
         .unwrap();
 
-    if args.delay.is_some() {
-        println!("Waiting for use of device {device_instance_id}");
-        device.set_lifetime(SWDeviceLifetimeHandle).unwrap();
-        sleep(Duration::from_secs(args.delay.unwrap()));
-    } else {
-        println!("Leaving device connected");
-        device.set_lifetime(SWDeviceLifetimeParentPresent).unwrap();
-    }
+    println!("Waiting for use of device {device_instance_id}");
+    device.set_lifetime(SWDeviceLifetimeHandle).unwrap();
+    sleep(Duration::from_secs(delay));
     drop(device);
-}
-
-fn delete() -> windows::core::Result<()> {
-    let mut info = SP_DEVINFO_DATA {
-        cbSize: size_of::<SP_DEVINFO_DATA>() as u32,
-        ..Default::default()
-    };
-    let mut need_reboot = BOOL::default();
-
-    unsafe {
-        let devices = Owned::new(SetupDiCreateDeviceInfoList(None, None)?);
-
-        match SetupDiOpenDeviceInfoW(*devices, DEVICE_INSTANCE_ID, None, 0, Some(&mut info)) {
-            Err(err) if err.code() == ERROR_NO_SUCH_DEVINST.to_hresult() => {
-                println!("No device to delete");
-                return Ok(());
-            }
-            result => result?,
-        }
-
-        println!("Deleting device");
-        DiUninstallDevice(HWND::default(), *devices, &info, 0, Some(&mut need_reboot))?;
-    }
-
-    if need_reboot.as_bool() {
-        println!("Device deleted, reboot required to complete");
-    } else {
-        println!("Device deleted");
-    }
-    Ok(())
 }
 
 /// Windows only has messages for the setup errors (0xE000xxxx) in their HRESULT form
@@ -252,14 +237,11 @@ fn main() {
     let args = Cli::parse();
 
     let result = match args.command {
-        Commands::Create(create_args) => {
-            create(create_args);
-            Ok(())
-        }
-        Commands::Delete => delete(),
+        Commands::Create(create_args) => create(create_args),
+        Commands::Delete => device::delete(),
         Commands::Install { inf } => install::install(inf),
         Commands::Status => status::status(),
-        Commands::Uninstall => delete().and_then(|_| install::uninstall()),
+        Commands::Uninstall => device::delete().and_then(|_| install::uninstall()),
     };
 
     if let Err(err) = result {
