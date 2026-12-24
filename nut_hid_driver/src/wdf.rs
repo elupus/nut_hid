@@ -6,7 +6,7 @@ use log::{debug, warn};
 use wdk_sys::{
     _WDF_EXECUTION_LEVEL::WdfExecutionLevelInheritFromParent,
     _WDF_SYNCHRONIZATION_SCOPE::WdfSynchronizationScopeInheritFromParent, NT_SUCCESS, NTSTATUS,
-    ULONG, WDF_OBJECT_ATTRIBUTES, WDF_OBJECT_CONTEXT_TYPE_INFO, WDFDEVICE, WDFMEMORY, WDFMEMORY__,
+    ULONG, WDF_OBJECT_ATTRIBUTES, WDF_OBJECT_CONTEXT_TYPE_INFO, WDFDEVICE,
     WDFOBJECT, WDFREQUEST, call_unsafe_wdf_function_binding,
 };
 use wdk_sys::{
@@ -14,7 +14,6 @@ use wdk_sys::{
     STATUS_BUFFER_TOO_SMALL, STATUS_SUCCESS, STATUS_UNSUCCESSFUL, WDF_DEVICE_PROPERTY_DATA,
 };
 
-use std::marker::PhantomData;
 use std::mem::ManuallyDrop;
 use crate::backports::from_utf16le_lossy;
 
@@ -110,42 +109,42 @@ pub trait WdfContext {
 pub struct WdfRequest(pub WDFREQUEST);
 
 impl WdfRequest {
-    pub fn get_input_memory<'a>(&'a self) -> Result<WdfMemory<'a>, NTSTATUS> {
-        let mut memory: WDFMEMORY = ptr::null_mut::<WDFMEMORY__>();
-
-        let status;
+    pub fn input(&self) -> Result<&[u8], NTSTATUS> {
+        let mut buffer: *mut c_void = ptr::null_mut();
+        let mut len: usize = 0;
         unsafe {
-            status = call_unsafe_wdf_function_binding!(
-                WdfRequestRetrieveInputMemory,
+            let status = call_unsafe_wdf_function_binding!(
+                WdfRequestRetrieveInputBuffer,
                 self.0,
-                &mut memory
-            )
+                1,
+                &mut buffer,
+                &mut len
+            );
+            if !NT_SUCCESS(status) {
+                warn!("Failed to get input buffer {status:#x}");
+                return Err(status);
+            }
+            Ok(slice::from_raw_parts(buffer as *const u8, len))
         }
-        if !NT_SUCCESS(status) {
-            println!("Failed to get input memory {status}");
-            return Err(status);
-        }
-        assert!(!memory.is_null());
-        Ok(WdfMemory {memory: memory, lifetime: PhantomData})
     }
 
-    pub fn get_output_memory<'a>(&'a self) -> Result<WdfMemory<'a>, NTSTATUS> {
-        let mut memory: WDFMEMORY = ptr::null_mut::<WDFMEMORY__>();
-
-        let status;
+    pub fn output(&mut self) -> Result<&mut [u8], NTSTATUS> {
+        let mut buffer: *mut c_void = ptr::null_mut();
+        let mut len: usize = 0;
         unsafe {
-            status = call_unsafe_wdf_function_binding!(
-                WdfRequestRetrieveOutputMemory,
+            let status = call_unsafe_wdf_function_binding!(
+                WdfRequestRetrieveOutputBuffer,
                 self.0,
-                &mut memory
-            )
+                1,
+                &mut buffer,
+                &mut len
+            );
+            if !NT_SUCCESS(status) {
+                warn!("Failed to get output buffer {status:#x}");
+                return Err(status);
+            }
+            Ok(slice::from_raw_parts_mut(buffer as *mut u8, len))
         }
-        if !NT_SUCCESS(status) {
-            println!("Failed to get output memory {status}");
-            return Err(status);
-        }
-        assert!(!memory.is_null());
-        Ok(WdfMemory {memory: memory, lifetime: PhantomData})
     }
 
     pub fn set_information(&mut self, len: usize) {
@@ -169,55 +168,6 @@ impl Drop for WdfRequest {
 
 unsafe impl Send for WdfRequest {}
 unsafe impl Sync for WdfRequest {}
-
-pub struct WdfMemory<'a>
-{
-    memory: WDFMEMORY,
-    lifetime: PhantomData<&'a WdfRequest>
-}
-
-
-impl<'a> WdfMemory<'a> {
-    #![allow(unused)]
-
-    pub fn get_buffer(&'a self) -> &'a [u8] {
-        unsafe {
-            let mut len: usize = 0;
-            let buf = call_unsafe_wdf_function_binding!(WdfMemoryGetBuffer, self.memory, &mut len);
-            slice::from_raw_parts(buf as *const u8, len)
-        }
-    }
-
-    pub fn get_buffer_mut(&'a mut self) -> &'a mut [u8] {
-        unsafe {
-            let mut len: usize = 0;
-            let buf = call_unsafe_wdf_function_binding!(WdfMemoryGetBuffer, self.memory, &mut len);
-            slice::from_raw_parts_mut(buf as *mut u8, len)
-        }
-    }
-
-    pub fn copy_from_slice<T>(&mut self, data: &[T], offset: usize) -> Result<usize, NTSTATUS> {
-        let len = size_of::<T>() * data.len();
-        let status;
-        let ptr = data.as_ptr();
-        unsafe {
-            status = call_unsafe_wdf_function_binding!(
-                WdfMemoryCopyFromBuffer,
-                self.memory,
-                offset,
-                ptr as *mut c_void,
-                len
-            );
-        }
-
-        if !NT_SUCCESS(status) {
-            println!("Failed to copy from buffer {status}");
-            return Err(status);
-        }
-
-        return Ok(len);
-    }
-}
 
 pub fn wdf_device_query_property_ex(
     device: WDFDEVICE,

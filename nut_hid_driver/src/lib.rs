@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::{os::windows::ffi::OsStrExt, slice, string::String};
+use std::{slice, string::String};
 
 use wdk_sys::STATUS_NOT_SUPPORTED;
 use wdk_sys::{
@@ -24,8 +24,6 @@ use log::{debug, info, warn};
 use nut_hid_device::*;
 use std::sync::mpsc::{Sender, channel};
 use wdf::*;
-
-use std::ffi::OsStr;
 
 struct Worker {
     sender: Option<Sender<(u32, WdfRequest)>>,
@@ -360,50 +358,46 @@ extern "C" fn evt_io_device_control(
     }
 }
 
-fn get_report<'a>(memory: &'a WdfMemory) -> Result<(u8, &'a [u8]), NTSTATUS> {
-    let buffer = memory.get_buffer();
-    let len = buffer.len();
-    if len < 1 {
-        debug!("invalid input buffer length {len}");
-        return Err(STATUS_INVALID_BUFFER_SIZE);
-    }
-    Ok((buffer[0], &buffer[1..]))
+fn get_report(input: &[u8]) -> Result<(u8, &[u8]), NTSTATUS> {
+    let (report_id, report) = input.split_first().ok_or(STATUS_INVALID_BUFFER_SIZE)?;
+    Ok((*report_id, report))
 }
 
-fn get_string_id(memory: &WdfMemory) -> Result<(u32, u32), NTSTATUS> {
-    let buffer = memory.get_buffer();
-
-    if buffer.len() < size_of::<ULONG>() {
-        return Err(STATUS_INVALID_BUFFER_SIZE);
-    }
-
-    let value;
-    unsafe {
-        value = *(buffer.as_ptr() as *const ULONG);
-    }
+fn get_string_id(input: &[u8]) -> Result<(u32, u32), NTSTATUS> {
+    let value = input.first_chunk().ok_or(STATUS_INVALID_BUFFER_SIZE)?;
+    let value = u32::from_ne_bytes(*value);
 
     let string_id = value & 0xffff;
     let language_id = (value >> 16) & 0xffff;
     Ok((string_id, language_id))
 }
 
-fn request_copy_from_slice<T>(request: &mut WdfRequest, data: &[T]) -> Result<(), NTSTATUS> {
-    let mut memory = request.get_output_memory()?;
-
-    let len = memory.copy_from_slice(data, 0)?;
-    request.set_information(len);
-    return Ok(());
-}
-
-fn request_copy_from_string(request: &mut WdfRequest, data: &str) -> Result<(), NTSTATUS> {
-    let value = OsStr::new(data);
-    let encoded = value.encode_wide().chain(Some(0)).collect::<Vec<_>>();
-    request_copy_from_slice(request, encoded.as_slice())?;
+fn request_copy_from_bytes(request: &mut WdfRequest, data: &[u8]) -> Result<(), NTSTATUS> {
+    request
+        .output()?
+        .get_mut(..data.len())
+        .ok_or(STATUS_INVALID_BUFFER_SIZE)?
+        .copy_from_slice(data);
+    request.set_information(data.len());
     Ok(())
 }
 
+fn request_copy_from_struct<T>(request: &mut WdfRequest, data: &T) -> Result<(), NTSTATUS> {
+    let data = unsafe { slice::from_raw_parts(data as *const T as *const u8, size_of::<T>()) };
+    request_copy_from_bytes(request, data)
+}
+
+fn request_copy_from_string(request: &mut WdfRequest, data: &str) -> Result<(), NTSTATUS> {
+    let encoded = data
+        .encode_utf16()
+        .chain(Some(0))
+        .flat_map(u16::to_ne_bytes)
+        .collect::<Vec<_>>();
+    request_copy_from_bytes(request, &encoded)
+}
+
 fn get_string(request: &mut WdfRequest, data: &DeviceData) -> Result<(), NTSTATUS> {
-    let (string_id, _) = get_string_id(&request.get_input_memory()?)?;
+    let (string_id, _) = get_string_id(request.input()?)?;
 
     debug!("get_string {string_id}");
 
@@ -425,7 +419,7 @@ fn get_string(request: &mut WdfRequest, data: &DeviceData) -> Result<(), NTSTATU
 }
 
 fn get_indexed_string(request: &mut WdfRequest, data: &DeviceData) -> Result<(), NTSTATUS> {
-    let (string_id, _) = get_string_id(&request.get_input_memory()?)?;
+    let (string_id, _) = get_string_id(request.input()?)?;
 
     debug!("get_indexed_string {string_id}");
 
@@ -469,17 +463,11 @@ fn copy_report_to_output(
     report_id: u8,
     report: &[u8],
 ) -> Result<(), NTSTATUS> {
-    let mut offset = 0;
-    let mut memory = request.get_output_memory()?;
-    offset += memory.copy_from_slice(slice::from_ref(&report_id), offset)?;
-    offset += memory.copy_from_slice(report, offset)?;
-    request.set_information(offset);
-    Ok(())
+    request_copy_from_bytes(request, &[&[report_id], report].concat())
 }
 
 fn get_report_internal(request: &mut WdfRequest, device_data: &DeviceData) -> Result<(), NTSTATUS> {
-    let input_memory = request.get_input_memory()?;
-    let (report_id, _) = get_report(&input_memory)?;
+    let (report_id, _) = get_report(request.input()?)?;
 
     debug!("get_report_internal {report_id}");
 
@@ -505,8 +493,7 @@ fn set_report_internal(
     request: &mut WdfRequest,
     device_data: &mut DeviceData,
 ) -> Result<(), NTSTATUS> {
-    let input_memory = request.get_input_memory()?;
-    let (report_id, report) = get_report(&input_memory)?;
+    let (report_id, report) = get_report(request.input()?)?;
 
     debug!("set_report_internal {report_id}");
 
@@ -539,10 +526,10 @@ fn evt_io_device_control_internal(
 
     match io_control_code {
         IOCTL_HID_GET_DEVICE_DESCRIPTOR => {
-            request_copy_from_slice(request, slice::from_ref(&device_context.hid_device_desc))?;
+            request_copy_from_struct(request, &device_context.hid_device_desc)?;
         }
         IOCTL_HID_GET_DEVICE_ATTRIBUTES => {
-            request_copy_from_slice(request, slice::from_ref(&device_context.hid_device_attr))?;
+            request_copy_from_struct(request, &device_context.hid_device_attr)?;
         }
         _ => {
             evt_io_device_control_device(request, io_control_code, &*device_context.hid_device)?;
@@ -560,7 +547,7 @@ fn evt_io_device_control_device(
 
     match io_control_code {
         IOCTL_HID_GET_REPORT_DESCRIPTOR => {
-            request_copy_from_slice(request, &device.data().read().unwrap().report_descriptor)?;
+            request_copy_from_bytes(request, &device.data().read().unwrap().report_descriptor)?;
         }
         IOCTL_HID_GET_STRING => {
             get_string(request, &device.data().read().unwrap())?;
