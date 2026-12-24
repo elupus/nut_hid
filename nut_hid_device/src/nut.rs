@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, RwLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 use binary_serde::recursive_array::RecursiveArray;
@@ -202,11 +202,16 @@ struct Identification {
     i_serial: u8,
 }
 
+/// How long to ignore a forced shutdown that was set before we started
+const FORCED_SHUTDOWN_DELAY: Duration = Duration::from_secs(180);
+
 pub struct NutState {
     pending: VecDeque<(u8, Vec<u8>)>,
     connection: Option<Connection>,
     name: String,
     status: PresentStatus,
+    started: Instant,
+    seen_normal_status: bool,
 }
 
 pub struct NutDevice {
@@ -240,6 +245,14 @@ fn parse_number(value: &str) -> Option<f64> {
 
 fn percent_report(value: f64) -> Vec<u8> {
     vec![value.round().clamp(0.0, 100.0) as u8]
+}
+
+fn without_forced_shutdown(ups_status: &str) -> String {
+    let values: Vec<_> = ups_status
+        .split(' ')
+        .filter(|value| *value != "FSD")
+        .collect();
+    values.join(" ")
 }
 
 fn runtime_report(seconds: f64) -> Vec<u8> {
@@ -287,12 +300,27 @@ impl NutState {
         };
     }
 
+    fn accept_forced_shutdown(&mut self, ups_status: &str) -> bool {
+        if !ups_status.split(' ').any(|value| value == "FSD") {
+            self.seen_normal_status |= !matches!(ups_status.trim(), "" | "WAIT");
+            return true;
+        }
+        self.seen_normal_status || self.started.elapsed() >= FORCED_SHUTDOWN_DELAY
+    }
+
     fn update(&mut self) -> Result<(), ClientError> {
         let ups_status = self.get_str("ups.status")?.or(Some("".into())).unwrap();
         let battery_charger_status = self
             .get_str("battery.charger.status")?
             .or(Some("".into()))
             .unwrap();
+
+        let ups_status = if self.accept_forced_shutdown(&ups_status) {
+            ups_status
+        } else {
+            warn!("Ignoring forced shutdown set before we started");
+            without_forced_shutdown(&ups_status)
+        };
 
         let present_status = PresentStatus::from_status(&ups_status, &battery_charger_status);
 
@@ -473,6 +501,8 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
             name: "".into(),
             pending: VecDeque::new(),
             status,
+            started: Instant::now(),
+            seen_normal_status: false,
         }
         .into(),
     }
@@ -625,5 +655,39 @@ mod tests {
                 }
             );
         }
+    }
+
+    fn state_started(ago: Duration) -> NutState {
+        NutState {
+            pending: VecDeque::new(),
+            connection: None,
+            name: "".into(),
+            status: PresentStatus::unknown(),
+            started: Instant::now().checked_sub(ago).unwrap(),
+            seen_normal_status: false,
+        }
+    }
+
+    #[test]
+    fn forced_shutdown_set_before_start_is_delayed() {
+        let mut state = state_started(Duration::ZERO);
+        assert!(state.accept_forced_shutdown("WAIT"));
+        assert!(!state.accept_forced_shutdown("FSD OL"));
+
+        let mut state = state_started(FORCED_SHUTDOWN_DELAY);
+        assert!(state.accept_forced_shutdown("FSD OL"));
+    }
+
+    #[test]
+    fn forced_shutdown_after_normal_status_is_immediate() {
+        let mut state = state_started(Duration::ZERO);
+        assert!(state.accept_forced_shutdown("OL"));
+        assert!(state.accept_forced_shutdown("FSD OL"));
+    }
+
+    #[test]
+    fn forced_shutdown_can_be_removed_from_status() {
+        assert_eq!(without_forced_shutdown("FSD OB LB"), "OB LB");
+        assert_eq!(without_forced_shutdown("OL"), "OL");
     }
 }
