@@ -70,10 +70,8 @@ impl Drop for Worker {
 
         if let Some(handle) = self.handle.take() {
             debug!("Joining thread");
-            match handle.join() {
-                Ok(()) => debug!("Thread joined"),
-                Err(_) => warn!("Worker thread had panicked"),
-            }
+            let _ = handle.join();
+            debug!("Thread joined");
         }
     }
 }

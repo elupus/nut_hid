@@ -7,6 +7,13 @@ version = "0.1.0"
 edition = "2024"
 authors = ["Joakim Plate"]
 
+# Windows restarts the driver when its host process stops
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+
 [patch.crates-io]
 wdk-build = {git = "https://github.com/elupus/windows-drivers-rs.git", branch = "add_hidport"}
 rups = {git = "https://github.com/elupus/nut-rs.git", branch = "login"}
