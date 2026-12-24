@@ -38,13 +38,13 @@ fn from_wide(value: &[u16]) -> String {
     String::from_utf16_lossy(&value[..len])
 }
 
-struct DevNode {
+pub struct DevNode {
     instance: u32,
     present: bool,
 }
 
 impl DevNode {
-    fn find() -> Option<Self> {
+    pub fn find() -> Option<Self> {
         for (flags, present) in [
             (CM_LOCATE_DEVNODE_NORMAL, true),
             (CM_LOCATE_DEVNODE_PHANTOM, false),
@@ -90,6 +90,14 @@ impl DevNode {
     fn number(&self, key: &DEVPROPKEY) -> Option<u32> {
         let data = self.property(key)?;
         Some(u32::from_ne_bytes(data.try_into().ok()?))
+    }
+
+    /// Host and port of the nut server, if one is used
+    pub fn server(&self) -> Option<(String, u16)> {
+        let backend = self.string(&key(DEVPROP_NUTHID_KEY_BACKEND))?;
+        let host = self.string(&key(DEVPROP_NUTHID_KEY_HOST))?;
+        let port = self.number(&key(DEVPROP_NUTHID_KEY_PORT))?;
+        (backend == "nut").then_some((host, port as u16))
     }
 
     fn state(&self) -> String {
@@ -183,7 +191,7 @@ fn inf_version(path: &Path) -> Option<String> {
     Some(line.rsplit(',').next()?.trim().into())
 }
 
-fn print_field(name: &str, value: &str) {
+pub fn print_field(name: &str, value: &str) {
     println!("{:<10}{value}", format!("{name}:"));
 }
 
@@ -208,11 +216,14 @@ fn print_driver(device: Option<&DevNode>) -> Result<()> {
     Ok(())
 }
 
-fn print_settings(device: &DevNode) {
-    let key = |pid| DEVPROPKEY {
+fn key(pid: u32) -> DEVPROPKEY {
+    DEVPROPKEY {
         fmtid: DEVPROP_NUTHID_GUID,
         pid,
-    };
+    }
+}
+
+fn print_settings(device: &DevNode) {
     let unknown = || "unknown".to_string();
 
     let backend = device

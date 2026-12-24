@@ -67,6 +67,10 @@ src/                    # Driver source code
    nut_hid_cli status
    ```
 
+   If something is wrong, `nut_hid_cli report > report.txt` collects what is useful for a bug
+   report. It has no passwords, and serial numbers are hidden, but look through it before you
+   share it. It does have the names of your NUT server and NUT user.
+
 5. **Remove the virtual device:**
 
    ```bat

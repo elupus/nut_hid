@@ -23,7 +23,7 @@ mod wdf;
 
 use hid::*;
 use log::{debug, error, info, warn};
-use nut_hid_device::constants::EVENT_TARGET;
+use nut_hid_device::constants::{COMMIT, EVENT_TARGET};
 use nut_hid_device::*;
 use std::sync::mpsc::{Sender, channel};
 use wdf::*;
@@ -287,7 +287,7 @@ fn add_device(device_init: *mut WDFDEVICE_INIT) -> Result<(), StartError> {
     let device_config = get_device_config(device)?;
     info!(
         target: EVENT_TARGET,
-        "Starting with backend {}, {}:{}", device_config.backend, device_config.host, device_config.port
+        "Starting {COMMIT} with backend {}, {}:{}", device_config.backend, device_config.host, device_config.port
     );
 
     debug!("Creating default queue");

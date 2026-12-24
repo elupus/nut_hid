@@ -8,6 +8,7 @@ mod device;
 mod install;
 mod password;
 mod properties;
+mod report;
 mod status;
 use constants::*;
 use properties::*;
@@ -80,6 +81,9 @@ enum Commands {
 
     /// Show the driver, the device and what the UPS reports
     Status,
+
+    /// Show everything useful for a bug report
+    Report,
 }
 
 struct HswDevice {
@@ -261,6 +265,7 @@ fn main() {
         Commands::Create(create_args) => create(create_args),
         Commands::Delete => device::delete(),
         Commands::Install { inf } => install::install(inf),
+        Commands::Report => report::report(),
         Commands::Status => status::status(),
         Commands::Uninstall => device::delete().and_then(|_| install::uninstall()),
     };
