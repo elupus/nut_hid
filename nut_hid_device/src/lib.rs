@@ -7,6 +7,7 @@ pub mod constants;
 pub mod dummy;
 pub mod mini;
 pub mod nut;
+mod ups;
 
 #[derive(Default)]
 
@@ -46,7 +47,7 @@ pub trait Device: Send + Sync {
 pub fn from_config(config: DeviceConfig) -> Result<Arc<dyn Device>, DeviceError> {
     match config.backend.as_str() {
         "nut" => Ok(Arc::new(nut::new_nut_device(config))),
-        "dummy" => Ok(Arc::new(dummy::new_dummy_device(config))),
+        "dummy" => Ok(Arc::new(dummy::new_dummy_device())),
         "mini" => Ok(Arc::new(mini::new_mini_device())),
         _ => Err(DeviceError::InvalidBackend),
     }

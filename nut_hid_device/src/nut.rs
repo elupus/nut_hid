@@ -1,14 +1,10 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-mod descriptor;
-
 use super::*;
-use binary_serde::recursive_array::RecursiveArray;
-use binary_serde::{BinarySerde, BitfieldBitOrder, Endianness, binary_serde_bitfield};
 use constants::*;
 use log::{debug, error, info, warn};
 
@@ -16,64 +12,7 @@ use rups::blocking::Connection;
 use rups::{Auth, ClientError, ConfigBuilder, NutError};
 use std::collections::HashSet;
 use std::convert::TryInto;
-
-const STRING_ID_MANUFACTURER: u8 = 0x01;
-const STRING_ID_PRODUCT: u8 = 0x02;
-const STRING_ID_SERIAL: u8 = 0x03;
-const REPORT_ID_IDENTIFICAITON: u8 = 0x01; // FEATURE ONLY
-const REPORT_ID_PRESENTSTATUS: u8 = 0x07; // INPUT OR FEATURE(required by Windows)
-const REPORT_ID_MANUFACTUREDATE: u8 = 0x09;
-const REPORT_ID_REMAININGCAPACITY: u8 = 0x0C; // 12 INPUT OR FEATURE(required by Windows)
-const REPORT_ID_RUNTIMETOEMPTY: u8 = 0x0D;
-const REPORT_ID_FULLCHRGECAPACITY: u8 = 0x0E; // 14 FEATURE ONLY. Last Full Charge Capacity 
-const REPORT_ID_REMNCAPACITYLIMIT: u8 = 0x11;
-const REPORT_ID_CAPACITYMODE: u8 = 0x16;
-const REPORT_ID_DESIGNCAPACITY: u8 = 0x17;
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-#[binary_serde_bitfield(order = BitfieldBitOrder::LsbFirst)]
-struct PresentStatus {
-    #[bits(1)]
-    charging: bool, // bit 0x00
-    #[bits(1)]
-    discharging: bool, // bit 0x01
-    #[bits(1)]
-    ac_present: bool, // bit 0x02
-    #[bits(1)]
-    battery_present: bool, // bit 0x03
-    #[bits(1)]
-    below_remaining_capacity_limit: bool, // bit 0x04
-    #[bits(1)]
-    remaining_time_limit_expired: bool, // bit 0x05
-    #[bits(1)]
-    need_replacement: bool, // bit 0x06
-    #[bits(1)]
-    voltage_not_regulated: bool, // bit 0x07
-
-    #[bits(1)]
-    fully_charged: bool, // bit 0x08
-    #[bits(1)]
-    fully_discharged: bool, // bit 0x09
-    #[bits(1)]
-    shutdown_requested: bool, // bit 0x0A
-    #[bits(1)]
-    shutdown_imminent: bool, // bit 0x0B
-    #[bits(1)]
-    communication_lost: bool, // bit 0x0C
-    #[bits(1)]
-    overload: bool, // bit 0x0D
-    #[bits(1)]
-    unused1: bool,
-    #[bits(1)]
-    unused2: bool,
-}
-
-#[derive(Debug, Default, BinarySerde, PartialEq, Eq)]
-struct Identification {
-    i_product: u8,
-    i_serial: u8,
-    i_manufacturer: u8,
-}
+use ups::*;
 
 /// How long to ignore a forced shutdown that was set before we started
 const FORCED_SHUTDOWN_DELAY: Duration = Duration::from_secs(180);
@@ -138,21 +77,12 @@ fn parse_number(value: &str) -> Option<f64> {
     value.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
-fn percent_report(value: f64) -> Vec<u8> {
-    vec![value.round().clamp(0.0, 100.0) as u8]
-}
-
 fn without_forced_shutdown(ups_status: &str) -> String {
     let values: Vec<_> = ups_status
         .split(' ')
         .filter(|value| *value != "FSD")
         .collect();
     values.join(" ")
-}
-
-fn runtime_report(seconds: f64) -> Vec<u8> {
-    let seconds = seconds.round().clamp(0.0, u16::MAX as f64) as u16;
-    seconds.to_le_bytes().into()
 }
 
 impl NutState {
@@ -486,52 +416,11 @@ impl Device for NutDevice {
     }
 }
 
-fn struct_to_vec<T: BinarySerde>(data: T) -> Vec<u8> {
-    data.binary_serialize_to_array(Endianness::Little)
-        .as_slice()
-        .into()
-}
-
 pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
     info!("Creating NUT backend");
-    let mut device = DeviceData {
-        reports: HashMap::new(),
-        strings: HashMap::new(),
-        vendor_id: NUT_HID_VID,
-        product_id: NUT_HID_PID,
-        version: NUT_HID_VERSION,
-        manufacturer: NUT_HID_MANUFACTURER.into(),
-        serial_number: NUT_HID_SERIALNUMBER.into(),
-        product: NUT_HID_PRODUCT.into(),
-        report_descriptor: descriptor::report_descriptor(),
-    };
-
-    let identification = Identification {
-        i_product: STRING_ID_PRODUCT,
-        i_serial: STRING_ID_SERIAL,
-        i_manufacturer: STRING_ID_MANUFACTURER,
-    };
-
-    device
-        .reports
-        .insert(REPORT_ID_IDENTIFICAITON, struct_to_vec(identification));
-
-    let status = PresentStatus::unknown();
-
-    device
-        .reports
-        .insert(REPORT_ID_PRESENTSTATUS, struct_to_vec(status));
-    device.reports.insert(REPORT_ID_CAPACITYMODE, [2].into()); /* Percentage */
-
-    device
-        .reports
-        .insert(REPORT_ID_DESIGNCAPACITY, [100].into());
-    device
-        .reports
-        .insert(REPORT_ID_FULLCHRGECAPACITY, [100].into());
 
     NutDevice {
-        device: RwLock::new(device),
+        device: RwLock::new(ups::new_device_data(PresentStatus::unknown())),
         device_config: device_config,
         state: NutState::new().into(),
         power_changed: false.into(),
@@ -541,19 +430,6 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn present_status_to_bytes() {
-        let status = PresentStatus {
-            discharging: true,
-            shutdown_imminent: true,
-            ..Default::default()
-        };
-
-        let data = struct_to_vec(status);
-
-        assert_eq!(data, [0x02, 0x08]);
-    }
 
     #[test]
     fn present_status_from_status() {
@@ -650,47 +526,6 @@ mod tests {
                 (REPORT_ID_PRESENTSTATUS, struct_to_vec(expected))
             );
         }
-    }
-
-    #[test]
-    fn identification() {
-        let value = Identification {
-            i_product: 1,
-            i_serial: 2,
-            i_manufacturer: 3,
-            ..Default::default()
-        };
-
-        let data = struct_to_vec(value);
-
-        assert_eq!(data, [0x01, 0x02, 0x03]);
-    }
-
-    #[test]
-    fn report_descriptor_is_unchanged() {
-        assert_eq!(
-            descriptor::report_descriptor(),
-            [
-                0x05, 0x84, 0x09, 0x04, 0xA1, 0x01, 0x09, 0x24, 0xA1, 0x02, 0x75, 0x08, 0x95, 0x01,
-                0x15, 0x00, 0x26, 0xFF, 0x00, 0x85, 0x01, 0x09, 0xFE, 0x79, 0x02, 0xB1, 0x23, 0x09,
-                0xFF, 0x79, 0x03, 0xB1, 0x23, 0x09, 0xFD, 0x79, 0x01, 0xB1, 0x23, 0x05, 0x85, 0x85,
-                0x16, 0x09, 0x2C, 0xB1, 0x23, 0x85, 0x0E, 0x09, 0x67, 0xB1, 0x83, 0x85, 0x17, 0x09,
-                0x83, 0xB1, 0x83, 0x85, 0x0C, 0x09, 0x66, 0x81, 0xA3, 0x09, 0x66, 0xB1, 0xA3, 0x85,
-                0x11, 0x09, 0x29, 0xB1, 0xA3, 0x75, 0x10, 0x27, 0xFF, 0xFF, 0x00, 0x00, 0x85, 0x09,
-                0x09, 0x85, 0xB1, 0xA3, 0x85, 0x0D, 0x66, 0x01, 0x10, 0x09, 0x68, 0x81, 0xA3, 0x09,
-                0x68, 0xB1, 0xA3, 0x65, 0x00, 0x05, 0x84, 0x09, 0x02, 0xA1, 0x02, 0x85, 0x07, 0x75,
-                0x01, 0x15, 0x00, 0x25, 0x01, 0x05, 0x85, 0x09, 0x44, 0x81, 0xA3, 0x09, 0x44, 0xB1,
-                0xA3, 0x09, 0x45, 0x81, 0xA3, 0x09, 0x45, 0xB1, 0xA3, 0x09, 0xD0, 0x81, 0xA3, 0x09,
-                0xD0, 0xB1, 0xA3, 0x09, 0xD1, 0x81, 0xA3, 0x09, 0xD1, 0xB1, 0xA3, 0x09, 0x42, 0x81,
-                0xA3, 0x09, 0x42, 0xB1, 0xA3, 0x09, 0x43, 0x81, 0xA2, 0x09, 0x43, 0xB1, 0xA2, 0x09,
-                0x4B, 0x81, 0xA3, 0x09, 0x4B, 0xB1, 0xA3, 0x09, 0xDB, 0x81, 0xA3, 0x09, 0xDB, 0xB1,
-                0xA3, 0x09, 0x46, 0x81, 0xA3, 0x09, 0x46, 0xB1, 0xA3, 0x09, 0x47, 0x81, 0xA3, 0x09,
-                0x47, 0xB1, 0xA3, 0x05, 0x84, 0x09, 0x68, 0x81, 0xA2, 0x09, 0x68, 0xB1, 0xA2, 0x09,
-                0x69, 0x81, 0xA3, 0x09, 0x69, 0xB1, 0xA3, 0x09, 0x73, 0x81, 0xA3, 0x09, 0x73, 0xB1,
-                0xA3, 0x09, 0x65, 0x81, 0xA3, 0x09, 0x65, 0xB1, 0xA3, 0x95, 0x02, 0x81, 0x01, 0xB1,
-                0x01, 0xC0, 0xC0, 0xC0
-            ]
-        );
     }
 
     #[test]
