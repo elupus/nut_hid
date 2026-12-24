@@ -920,7 +920,7 @@ dependencies = [
 [[package]]
 name = "wdk-build"
 version = "0.6.0"
-source = "git+https://github.com/elupus/windows-drivers-rs.git?branch=add_hidport#fa727fbe7bb0e622e2c40efb18dbd1b4eb7690ce"
+source = "git+https://github.com/elupus/windows-drivers-rs.git?branch=nut_hid#55cc844c83cc7a913548ad51c49c9f8572261b57"
 dependencies = [
  "anyhow",
  "bindgen",
