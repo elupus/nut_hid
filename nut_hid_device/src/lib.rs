@@ -22,11 +22,17 @@ pub struct DeviceData {
     pub report_descriptor: Vec<u8>,
 }
 
-#[derive(Default, Debug)]
+pub struct Login {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Default)]
 pub struct DeviceConfig {
     pub host: String,
     pub port: u32,
     pub backend: String,
+    pub login: Option<Login>,
 }
 
 pub trait Device: Send + Sync {

@@ -1,4 +1,3 @@
-
 /* 53c0d411-cfb1-4d29-8f81-e705f3ac17a1 */
 pub const DEVPROP_NUTHID_GUID: wdk_sys::GUID = wdk_sys::GUID {
     Data1: 0x53c0d411,
@@ -10,3 +9,8 @@ pub const DEVPROP_NUTHID_GUID: wdk_sys::GUID = wdk_sys::GUID {
 pub const DEVPROP_NUTHID_KEY_HOST: u32 = 2;
 pub const DEVPROP_NUTHID_KEY_PORT: u32 = 3;
 pub const DEVPROP_NUTHID_KEY_BACKEND: u32 = 4;
+pub const DEVPROP_NUTHID_KEY_USERNAME: u32 = 5;
+
+/// The password is not a device property, since all users can read those
+pub const PASSWORD_KEY: &str = "SOFTWARE\\NutHid";
+pub const PASSWORD_VALUE: &str = "Password";

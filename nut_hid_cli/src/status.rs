@@ -230,6 +230,11 @@ fn print_settings(device: &DevNode) {
         .number(&key(DEVPROP_NUTHID_KEY_PORT))
         .map_or_else(unknown, |port| port.to_string());
     print_field("Backend", &format!("{backend}, {host}:{port}"));
+
+    let username = device.string(&key(DEVPROP_NUTHID_KEY_USERNAME));
+    if let Some(username) = username.filter(|username| !username.is_empty()) {
+        print_field("Login", &username);
+    }
 }
 
 fn print_ups(hid: &File) {

@@ -390,8 +390,10 @@ name = "nut_hid_cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "rpassword",
  "widestring",
  "windows 0.101.0",
+ "windows-registry",
  "windows-strings 0.101.0",
 ]
 
@@ -416,6 +418,7 @@ dependencies = [
  "wdk-panic",
  "wdk-sys",
  "windows 0.101.0",
+ "windows-registry",
 ]
 
 [[package]]
@@ -506,9 +509,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "rpassword"
+version = "7.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa2c5d9304b618df61ff17f3d3485c6e1854a3d94902a49abbb8d43dfbe0464"
+dependencies = [
+ "libc",
+ "rtoolbox",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rtoolbox"
+version = "0.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7166875aabc88ac462caab8975ae8ff94c01b918f155865ff1f86a654333a7b3"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rups"
 version = "0.6.1"
-source = "git+https://github.com/elupus/nut-rs.git?branch=blocking-io-timeout#628797190e420f1d7f15e31c2fd3b51a8f41dc1a"
+source = "git+https://github.com/elupus/nut-rs.git?branch=login#0ae6c1a93ff306956a5169bd5a3ceda3623908af"
 dependencies = [
  "shell-words",
 ]
@@ -1068,6 +1092,17 @@ checksum = "f0a017bb8eab108f37103deaa4eaad24ce324c30c6f72628a59250be24c87466"
 dependencies = [
  "windows-core 0.101.0",
  "windows-time",
+]
+
+[[package]]
+name = "windows-registry"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12fbe4d85e19fcacc2735a3585205c4fb144b6a434db14d4c17919f2caca2ae7"
+dependencies = [
+ "windows-link 0.101.0",
+ "windows-result 0.101.0",
+ "windows-strings 0.101.0",
 ]
 
 [[package]]

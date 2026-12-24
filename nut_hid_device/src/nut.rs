@@ -10,7 +10,7 @@ use constants::*;
 use log::{debug, error, info, warn};
 
 use rups::blocking::Connection;
-use rups::{ClientError, ConfigBuilder, NutError};
+use rups::{Auth, ClientError, ConfigBuilder, NutError};
 use std::collections::HashSet;
 use std::convert::TryInto;
 
@@ -226,6 +226,7 @@ pub struct NutState {
     lost_contact_since: Option<Instant>,
     lost_contact_expired: bool,
     ignored_forced_shutdown: bool,
+    logged_in: Option<bool>,
 }
 
 pub struct NutDevice {
@@ -235,7 +236,13 @@ pub struct NutDevice {
 }
 
 fn connect(config: &DeviceConfig) -> Result<(Connection, String), ClientError> {
+    let auth = config
+        .login
+        .as_ref()
+        .map(|login| Auth::new(login.username.clone(), Some(login.password.clone())));
+
     let config = ConfigBuilder::new()
+        .with_auth(auth)
         .with_host((config.host.clone(), config.port as u16).try_into()?)
         .with_debug(false)
         .build();
@@ -331,6 +338,27 @@ impl NutState {
                 return Ok(Some(status.value()));
             }
         };
+    }
+
+    /// Makes the primary wait for us, monitoring works without it
+    fn log_in(&mut self) -> Result<(), ClientError> {
+        let connection = self.connection.as_mut().unwrap();
+        let result = match connection.login(&self.name) {
+            Err(ClientError::Nut(err)) => Err(err),
+            result => Ok(result?),
+        };
+
+        let logged_in = Some(result.is_ok());
+        if self.logged_in != logged_in {
+            match result {
+                Ok(()) => info!(target: EVENT_TARGET, "Logged in to the NUT server"),
+                Err(err) => {
+                    warn!(target: EVENT_TARGET, "Failed to log in, continuing without login: {err}")
+                }
+            }
+            self.logged_in = logged_in;
+        }
+        Ok(())
     }
 
     fn accept_forced_shutdown(&mut self, ups_status: &str) -> bool {
@@ -498,6 +526,7 @@ impl Device for NutDevice {
         /* only update periodically */
         thread::sleep(Duration::from_secs(2));
 
+        let mut connected = false;
         if state.connection.is_none() {
             let (connection, name) = match connect(&self.device_config) {
                 Err(err) => {
@@ -509,9 +538,16 @@ impl Device for NutDevice {
             };
             state.connection = Some(connection);
             state.name = name;
+            connected = true;
         }
 
-        if let Err(err) = state.update() {
+        let result = if connected && self.device_config.login.is_some() {
+            state.log_in()
+        } else {
+            Ok(())
+        };
+
+        if let Err(err) = result.and_then(|_| state.update()) {
             error!("Failed to update state: {}", err);
             let reason = err.to_string();
             let connection = state.connection.take().unwrap();
@@ -586,6 +622,7 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
             lost_contact_since: None,
             lost_contact_expired: false,
             ignored_forced_shutdown: false,
+            logged_in: None,
         }
         .into(),
     }
@@ -752,6 +789,7 @@ mod tests {
             lost_contact_since: None,
             lost_contact_expired: false,
             ignored_forced_shutdown: false,
+            logged_in: None,
         }
     }
 

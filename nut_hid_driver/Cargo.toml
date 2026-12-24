@@ -10,7 +10,8 @@ wdk-alloc = "0.4.2"
 wdk-panic = "0.5.0"
 wdk-sys = { version = "0.5.2", features = ["hid"] }
 nut_hid_device = { path = "../nut_hid_device" }
-windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_EventLog"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_EventLog"] }
+windows-registry = "0.101.0"
 
 [build-dependencies]
 wdk-build = "0.6.0"

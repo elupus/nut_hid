@@ -6,6 +6,7 @@ use std::{ffi::c_void, thread::sleep, time::Duration};
 mod constants;
 mod device;
 mod install;
+mod password;
 mod properties;
 mod status;
 use constants::*;
@@ -49,6 +50,11 @@ struct CreateArgs {
     /// Port to connect to if supported
     #[arg(long, default_value_t = 3493)]
     port: u32,
+
+    /// Log in to the NUT server, so that it waits for this computer to shut down.
+    /// The password is asked for, or read from stdin
+    #[arg(long)]
+    username: Option<String>,
 
     /// Create a temporary device and remove it after this many seconds
     #[arg(long)]
@@ -160,6 +166,11 @@ fn create(args: CreateArgs) -> windows::core::Result<()> {
         &args.backend,
     );
     properties.add_u32(DEVPROP_NUTHID_GUID, DEVPROP_NUTHID_KEY_PORT, args.port);
+    properties.add_string(
+        DEVPROP_NUTHID_GUID,
+        DEVPROP_NUTHID_KEY_USERNAME,
+        args.username.as_deref().unwrap_or_default(),
+    );
 
     if install::installed_drivers()?.is_empty() {
         return Err(windows::core::Error::new(
@@ -172,6 +183,7 @@ fn create(args: CreateArgs) -> windows::core::Result<()> {
         if device::Device::open(TEMPORARY_INSTANCE_ID)?.is_some() {
             device::delete()?;
         }
+        update_password(&args.username)?;
         return device::create_permanent(&properties);
     };
 
@@ -181,8 +193,17 @@ fn create(args: CreateArgs) -> windows::core::Result<()> {
             "There is already a permanent device, delete it first",
         ));
     }
+    update_password(&args.username)?;
     create_temporary(&properties, delay);
-    Ok(())
+    password::remove()
+}
+
+fn update_password(username: &Option<String>) -> windows::core::Result<()> {
+    if username.is_some() {
+        password::store(&password::read()?)
+    } else {
+        password::remove()
+    }
 }
 
 fn create_temporary(properties: &PropertiesStore, delay: u64) {

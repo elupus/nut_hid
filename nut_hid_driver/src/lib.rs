@@ -17,10 +17,12 @@ mod backports;
 mod constants;
 mod hid;
 mod logger;
+mod password;
 mod wdf;
 
 use hid::*;
 use log::{debug, info, warn};
+use nut_hid_device::constants::EVENT_TARGET;
 use nut_hid_device::*;
 use std::sync::mpsc::{Sender, channel};
 use wdf::*;
@@ -187,10 +189,29 @@ fn get_device_config(device: WDFDEVICE) -> Result<DeviceConfig, NTSTATUS> {
         constants::DEVPROP_NUTHID_KEY_BACKEND,
     )?;
 
+    let username = wdf_device_query_property_string(
+        device,
+        constants::DEVPROP_NUTHID_GUID,
+        constants::DEVPROP_NUTHID_KEY_USERNAME,
+    )?;
+
+    let login = if username.is_empty() {
+        None
+    } else {
+        match password::read() {
+            Ok(password) => Some(Login { username, password }),
+            Err(err) => {
+                warn!(target: EVENT_TARGET, "Can't read the password, continuing without login: {err}");
+                None
+            }
+        }
+    };
+
     Ok(DeviceConfig {
         host,
         port,
         backend,
+        login,
     })
 }
 
@@ -220,7 +241,7 @@ extern "C" fn evt_driver_device_add(
         Ok(device_config) => device_config,
     };
     info!(
-        target: nut_hid_device::constants::EVENT_TARGET,
+        target: EVENT_TARGET,
         "Starting with backend {}, {}:{}", device_config.backend, device_config.host, device_config.port
     );
 

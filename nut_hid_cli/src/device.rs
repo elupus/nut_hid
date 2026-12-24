@@ -12,6 +12,7 @@ use windows::Win32::Foundation::{ERROR_NO_SUCH_DEVINST, HWND};
 use windows::core::{BOOL, Owned, PCWSTR, Result};
 
 use crate::constants::*;
+use crate::password;
 use crate::properties::PropertiesStore;
 
 /// A device known to Windows, present or not
@@ -168,6 +169,8 @@ pub fn create_permanent(properties: &PropertiesStore) -> Result<()> {
 }
 
 pub fn delete() -> Result<()> {
+    password::remove()?;
+
     let mut found = false;
     let mut need_reboot = false;
     for instance_id in [PERMANENT_INSTANCE_ID, TEMPORARY_INSTANCE_ID] {

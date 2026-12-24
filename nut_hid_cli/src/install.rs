@@ -9,10 +9,8 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, MAX_
 use windows::Win32::System::EventLog::{
     EVENTLOG_ERROR_TYPE, EVENTLOG_INFORMATION_TYPE, EVENTLOG_WARNING_TYPE,
 };
-use windows::Win32::System::Registry::{
-    HKEY_LOCAL_MACHINE, REG_DWORD, REG_EXPAND_SZ, RegDeleteTreeW, RegSetKeyValueW,
-};
-use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, Result};
+use windows_registry::LOCAL_MACHINE;
 
 use crate::constants::{EVENT_MESSAGE_FILE, EVENT_SOURCE_KEY, HARDWARE_ID};
 
@@ -79,34 +77,15 @@ fn uninstall_driver(path: &Path) -> Result<bool> {
 
 fn register_event_source() -> Result<()> {
     let types = EVENTLOG_ERROR_TYPE.0 | EVENTLOG_WARNING_TYPE.0 | EVENTLOG_INFORMATION_TYPE.0;
-    let types = u32::from(types);
-    unsafe {
-        let file_size = (EVENT_MESSAGE_FILE.len() + 1) * size_of::<u16>();
-        RegSetKeyValueW(
-            HKEY_LOCAL_MACHINE,
-            EVENT_SOURCE_KEY,
-            w!("EventMessageFile"),
-            REG_EXPAND_SZ.0,
-            Some(EVENT_MESSAGE_FILE.as_ptr().cast()),
-            file_size as u32,
-        )
-        .ok()?;
-        RegSetKeyValueW(
-            HKEY_LOCAL_MACHINE,
-            EVENT_SOURCE_KEY,
-            w!("TypesSupported"),
-            REG_DWORD.0,
-            Some((&raw const types).cast()),
-            size_of::<u32>() as u32,
-        )
-        .ok()
-    }
+    let key = LOCAL_MACHINE.create(EVENT_SOURCE_KEY)?;
+    key.set_expand_string("EventMessageFile", EVENT_MESSAGE_FILE)?;
+    key.set_u32("TypesSupported", types.into())
 }
 
 fn unregister_event_source() -> Result<()> {
-    match unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, EVENT_SOURCE_KEY) } {
-        ERROR_FILE_NOT_FOUND => Ok(()),
-        result => result.ok(),
+    match LOCAL_MACHINE.remove_tree(EVENT_SOURCE_KEY) {
+        Err(err) if err.code() == ERROR_FILE_NOT_FOUND.to_hresult() => Ok(()),
+        result => result,
     }
 }
 

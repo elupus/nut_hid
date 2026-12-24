@@ -12,6 +12,7 @@ pub const DEVPROP_NUTHID_GUID: GUID = GUID {
 pub const DEVPROP_NUTHID_KEY_HOST: u32 = 2;
 pub const DEVPROP_NUTHID_KEY_PORT: u32 = 3;
 pub const DEVPROP_NUTHID_KEY_BACKEND: u32 = 4;
+pub const DEVPROP_NUTHID_KEY_USERNAME: u32 = 5;
 
 pub const ENUMERATOR_NAME: PCWSTR = w!("NutHidEnumerator");
 pub const HARDWARE_ID: &str = "root\\NutHidDevice";
@@ -22,7 +23,11 @@ pub const PERMANENT_INSTANCE_ID: PCWSTR = w!("ROOT\\NutHidDevice\\0000");
 pub const DEVICE_DESCRIPTION: PCWSTR = w!("NUT Hid Device");
 pub const PARENT_DEVICE_INSTANCE: PCWSTR = w!("HTREE\\ROOT\\0");
 
-pub const EVENT_SOURCE_KEY: PCWSTR =
-    w!("SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application\\NutHid");
+pub const EVENT_SOURCE_KEY: &str =
+    "SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application\\NutHid";
 /// Comes with windows and has generic messages that show the text as is
-pub const EVENT_MESSAGE_FILE: PCWSTR = w!("%SystemRoot%\\System32\\EventCreate.exe");
+pub const EVENT_MESSAGE_FILE: &str = "%SystemRoot%\\System32\\EventCreate.exe";
+
+/// The password is not a device property, since all users can read those
+pub const PASSWORD_KEY: &str = "SOFTWARE\\NutHid";
+pub const PASSWORD_VALUE: &str = "Password";
