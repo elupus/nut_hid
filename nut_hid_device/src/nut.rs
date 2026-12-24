@@ -4,6 +4,8 @@ use std::sync::{Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod descriptor;
+
 use super::*;
 use binary_serde::recursive_array::RecursiveArray;
 use binary_serde::{BinarySerde, BitfieldBitOrder, Endianness, binary_serde_bitfield};
@@ -27,136 +29,6 @@ const REPORT_ID_FULLCHRGECAPACITY: u8 = 0x0E; // 14 FEATURE ONLY. Last Full Char
 const REPORT_ID_REMNCAPACITYLIMIT: u8 = 0x11;
 const REPORT_ID_CAPACITYMODE: u8 = 0x16;
 const REPORT_ID_DESIGNCAPACITY: u8 = 0x17;
-
-#[rustfmt::skip]
-const UPS_REPORT_DESCRIPTOR: &[u8] = &[
-    0x05, 0x84, // USAGE_PAGE (Power Device)
-    0x09, 0x04, // USAGE (UPS)
-    0xA1, 0x01, // COLLECTION (Application)
-    0x09, 0x24, //   USAGE (PowerSummary)
-    0xA1, 0x02, //   COLLECTION (Logical)
-    0x75, 0x08, //     REPORT_SIZE (8)
-    0x95, 0x01, //     REPORT_COUNT (1)
-    0x15, 0x00, //     LOGICAL_MINIMUM (0)
-    0x26, 0xFF, 0x00, //     LOGICAL_MAXIMUM (255)
-
-    0x85, REPORT_ID_IDENTIFICAITON, //     REPORT_ID (4)
-
-    0x09, 0xFE, //     USAGE (iProduct)
-    0x79, STRING_ID_PRODUCT, //     STRING INDEX (2)
-    0xB1, 0x23, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Nonvolatile, Bitfield)
-
-    0x09, 0xFF, //     USAGE (iSerialNumber)
-    0x79, STRING_ID_SERIAL, //  STRING INDEX (3)
-    0xB1, 0x23, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Nonvolatile, Bitfield)
-
-    0x09, 0xFD, //     USAGE (iManufacturer)
-    0x79, STRING_ID_MANUFACTURER, //     STRING INDEX (1)
-    0xB1, 0x23, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Nonvolatile, Bitfield)
-
-
-    0x05, 0x85, //     USAGE_PAGE (Battery System) ====================
-    0x85, REPORT_ID_CAPACITYMODE, //     REPORT_ID (22)
-    0x09, 0x2C, //     USAGE (CapacityMode)
-    0xB1, 0x23, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Nonvolatile, Bitfield)
-    0x85, REPORT_ID_FULLCHRGECAPACITY, //     REPORT_ID (14)        
-    0x09, 0x67, //     USAGE (FullChargeCapacity)
-    0xB1, 0x83, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x85, REPORT_ID_DESIGNCAPACITY, //     REPORT_ID (23)
-    0x09, 0x83, //     USAGE (DesignCapacity)
-    0xB1, 0x83, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x85, REPORT_ID_REMAININGCAPACITY, //     REPORT_ID (12)
-    0x09, 0x66, //     USAGE (RemainingCapacity)
-    0x81, 0xA3, //     INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x66, //     USAGE (RemainingCapacity)
-    0xB1, 0xA3, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x85, REPORT_ID_REMNCAPACITYLIMIT, //     REPORT_ID (17)
-    0x09, 0x29, //     USAGE (RemainingCapacityLimit)
-    0xB1, 0xA3, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x85, REPORT_ID_MANUFACTUREDATE, //     REPORT_ID (9)
-    0x09, 0x85, //     USAGE (ManufacturerDate)
-    0x75, 0x10, //     REPORT_SIZE (16)
-    0x27, 0xFF, 0xFF, 0x00, 0x00, //     LOGICAL_MAXIMUM (65534)
-    0xB1, 0xA3, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x85, REPORT_ID_RUNTIMETOEMPTY, //     REPORT_ID (13)    
-    0x66, 0x01, 0x10, //     UNIT (SI Linear, Seconds)
-    0x09, 0x68, //     USAGE (RunTimeToEmpty)  
-    0x81, 0xA3, //     INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x68, //     USAGE (RunTimeToEmpty)
-    0xB1, 0xA3, //     FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)      
-    0x65, 0x00, //     UNIT (None)
-    0x05, 0x84, //     USAGE_PAGE (Power Device)
-    0x09, 0x02, //     USAGE (PresentStatus)
-    0xA1, 0x02, //     COLLECTION (Logical)
-    0x85, REPORT_ID_PRESENTSTATUS, //       REPORT_ID (7)
-    0x05, 0x85, //       USAGE_PAGE (Battery System) =================
-    0x09, 0x44, //       USAGE (Charging)
-    0x75, 0x01, //       REPORT_SIZE (1)
-    0x15, 0x00, //       LOGICAL_MINIMUM (0)
-    0x25, 0x01, //       LOGICAL_MAXIMUM (1)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x44, //       USAGE (Charging)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0x45, //       USAGE (Discharging)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x45, //       USAGE (Discharging)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0xD0, //       USAGE (ACPresent)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0xD0, //       USAGE (ACPresent)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0xD1, //       USAGE (BatteryPresent)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0xD1, //       USAGE (BatteryPresent)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0x42, //       USAGE (BelowRemainingCapacityLimit)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x42, //       USAGE (BelowRemainingCapacityLimit)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0x43, //       USAGE (RemainingTimeLimitExpired)
-    0x81, 0xA2, //       INPUT (Data, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x43, //       USAGE (RemainingTimeLimitExpired)
-    0xB1, 0xA2, //       FEATURE (Data, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)  
-    0x09, 0x4B, //       USAGE (NeedReplacement)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x4B, //       USAGE (NeedReplacement)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)    
-    0x09, 0xDB, //       USAGE (VoltageNotRegulated)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0xDB, //       USAGE (VoltageNotRegulated)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0x46, //       USAGE (FullyCharged)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x46, //       USAGE (FullyCharged)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0x47, //       USAGE (FullyDischarged)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x47, //       USAGE (FullyDischarged)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)    
-    0x05, 0x84, //       USAGE_PAGE (Power Device) =================
-    0x09, 0x68, //       USAGE (ShutdownRequested)
-    0x81, 0xA2, //       INPUT (Data, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x68, //       USAGE (ShutdownRequested)
-    0xB1, 0xA2, //       FEATURE (Data, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0x69, //       USAGE (ShutdownImminent)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x69, //       USAGE (ShutdownImminent)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0x73, //       USAGE (CommunicationLost)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x73, //       USAGE (CommunicationLost)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x09, 0x65, //       USAGE (Overload)
-    0x81, 0xA3, //       INPUT (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Bitfield)
-    0x09, 0x65, //       USAGE (Overload)
-    0xB1, 0xA3, //       FEATURE (Constant, Variable, Absolute, No Wrap, Linear, No Preferred, No Null Position, Volatile, Bitfield)
-    0x95, 0x02, //       REPORT_COUNT (2) // padding bits to make the report byte aligned
-    0x81, 0x01, //       INPUT (Constant, Array, Absolute)
-    0xB1, 0x01, //       FEATURE (Constant, Array, Absolute, No Wrap, Linear, Preferred State, No Null Position, Nonvolatile, Bitfield)
-    0xC0,       //     END_COLLECTION
-    0xC0,       //   END_COLLECTION
-    0xC0        // END_COLLECTION
-];
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[binary_serde_bitfield(order = BitfieldBitOrder::LsbFirst)]
@@ -631,7 +503,7 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
         manufacturer: NUT_HID_MANUFACTURER.into(),
         serial_number: NUT_HID_SERIALNUMBER.into(),
         product: NUT_HID_PRODUCT.into(),
-        report_descriptor: UPS_REPORT_DESCRIPTOR.into(),
+        report_descriptor: descriptor::report_descriptor(),
     };
 
     let identification = Identification {
@@ -795,8 +667,30 @@ mod tests {
     }
 
     #[test]
-    fn print_report() {
-        println!("{:x?}", UPS_REPORT_DESCRIPTOR);
+    fn report_descriptor_is_unchanged() {
+        assert_eq!(
+            descriptor::report_descriptor(),
+            [
+                0x05, 0x84, 0x09, 0x04, 0xA1, 0x01, 0x09, 0x24, 0xA1, 0x02, 0x75, 0x08, 0x95, 0x01,
+                0x15, 0x00, 0x26, 0xFF, 0x00, 0x85, 0x01, 0x09, 0xFE, 0x79, 0x02, 0xB1, 0x23, 0x09,
+                0xFF, 0x79, 0x03, 0xB1, 0x23, 0x09, 0xFD, 0x79, 0x01, 0xB1, 0x23, 0x05, 0x85, 0x85,
+                0x16, 0x09, 0x2C, 0xB1, 0x23, 0x85, 0x0E, 0x09, 0x67, 0xB1, 0x83, 0x85, 0x17, 0x09,
+                0x83, 0xB1, 0x83, 0x85, 0x0C, 0x09, 0x66, 0x81, 0xA3, 0x09, 0x66, 0xB1, 0xA3, 0x85,
+                0x11, 0x09, 0x29, 0xB1, 0xA3, 0x75, 0x10, 0x27, 0xFF, 0xFF, 0x00, 0x00, 0x85, 0x09,
+                0x09, 0x85, 0xB1, 0xA3, 0x85, 0x0D, 0x66, 0x01, 0x10, 0x09, 0x68, 0x81, 0xA3, 0x09,
+                0x68, 0xB1, 0xA3, 0x65, 0x00, 0x05, 0x84, 0x09, 0x02, 0xA1, 0x02, 0x85, 0x07, 0x75,
+                0x01, 0x15, 0x00, 0x25, 0x01, 0x05, 0x85, 0x09, 0x44, 0x81, 0xA3, 0x09, 0x44, 0xB1,
+                0xA3, 0x09, 0x45, 0x81, 0xA3, 0x09, 0x45, 0xB1, 0xA3, 0x09, 0xD0, 0x81, 0xA3, 0x09,
+                0xD0, 0xB1, 0xA3, 0x09, 0xD1, 0x81, 0xA3, 0x09, 0xD1, 0xB1, 0xA3, 0x09, 0x42, 0x81,
+                0xA3, 0x09, 0x42, 0xB1, 0xA3, 0x09, 0x43, 0x81, 0xA2, 0x09, 0x43, 0xB1, 0xA2, 0x09,
+                0x4B, 0x81, 0xA3, 0x09, 0x4B, 0xB1, 0xA3, 0x09, 0xDB, 0x81, 0xA3, 0x09, 0xDB, 0xB1,
+                0xA3, 0x09, 0x46, 0x81, 0xA3, 0x09, 0x46, 0xB1, 0xA3, 0x09, 0x47, 0x81, 0xA3, 0x09,
+                0x47, 0xB1, 0xA3, 0x05, 0x84, 0x09, 0x68, 0x81, 0xA2, 0x09, 0x68, 0xB1, 0xA2, 0x09,
+                0x69, 0x81, 0xA3, 0x09, 0x69, 0xB1, 0xA3, 0x09, 0x73, 0x81, 0xA3, 0x09, 0x73, 0xB1,
+                0xA3, 0x09, 0x65, 0x81, 0xA3, 0x09, 0x65, 0xB1, 0xA3, 0x95, 0x02, 0x81, 0x01, 0xB1,
+                0x01, 0xC0, 0xC0, 0xC0
+            ]
+        );
     }
 
     #[test]
