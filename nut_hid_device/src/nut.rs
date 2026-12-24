@@ -464,6 +464,16 @@ impl NutState {
     }
 }
 
+impl Drop for NutState {
+    fn drop(&mut self) {
+        if let Some(connection) = self.connection.take()
+            && let Err(err) = connection.close()
+        {
+            warn!("Failed to close connection: {}", err);
+        }
+    }
+}
+
 impl PresentStatus {
     fn unknown() -> PresentStatus {
         PresentStatus {

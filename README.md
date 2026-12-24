@@ -57,9 +57,9 @@ src/                    # Driver source code
 
    The device is kept after a restart. Run `create` again to change its settings.
 
-   Add `--username <NUT_USER>` to log in to the NUT server. Its primary then waits for this
-   computer to shut down, up to `HOSTSYNC` seconds, before it cuts the power. The user needs
-   `upsmon secondary` in `upsd.users`. The password is sent unencrypted over the network.
+   Add `--username <NUT_USER>` to log in to the NUT server. Its primary then waits
+   `HOSTSYNC` seconds before it cuts the power, so set that to longer than this computer needs
+   to shut down. The user needs `upsmon secondary` in `upsd.users`. The password is sent unencrypted over the network.
 
 4. **Check that it works:**
 
