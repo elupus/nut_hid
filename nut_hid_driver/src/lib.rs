@@ -75,8 +75,8 @@ impl Drop for Worker {
     }
 }
 
-struct DeviceContext<'a> {
-    hid_device: Arc<dyn Device + 'a>,
+struct DeviceContext {
+    hid_device: Arc<dyn Device + Send + Sync>,
     hid_device_desc: HID_DESCRIPTOR,
     hid_device_attr: HID_DEVICE_ATTRIBUTES,
     worker: Worker,
@@ -86,9 +86,7 @@ struct DeviceContext<'a> {
 static DEVICE_CONTEXT_TYPE_INFO: WdfContextTypeInfo =
     WdfContextTypeInfo::new::<DeviceContext>(c"DeviceContext");
 
-impl WdfContext for DeviceContext<'_> {
-    type Type = Arc<Self>;
-
+impl WdfContext for DeviceContext {
     fn get_type_info() -> &'static WDF_OBJECT_CONTEXT_TYPE_INFO {
         DEVICE_CONTEXT_TYPE_INFO.get()
     }
@@ -275,7 +273,7 @@ extern "C" fn evt_driver_device_add(
         worker: worker,
     };
 
-    DeviceContext::init(device as WDFOBJECT, Some(Arc::new(context)));
+    DeviceContext::init(device as WDFOBJECT, Some(context));
 
     STATUS_SUCCESS
 }
@@ -344,14 +342,16 @@ extern "C" fn evt_io_device_control(
         device = call_unsafe_wdf_function_binding!(WdfIoQueueGetDevice, queue);
     }
 
-    let device_context = DeviceContext::from_object(device.cast());
+    // SAFETY: The queue is a child of the device, and WDF waits for its callbacks to return
+    //         before destroying the device
+    let device_context = unsafe { DeviceContext::from_object(device.cast()) };
     let mut request = WdfRequest(request);
 
     match io_control_code {
         IOCTL_HID_READ_REPORT | IOCTL_HID_WRITE_REPORT => {
             device_context.worker.send(io_control_code, request);
         }
-        _ => match evt_io_device_control_internal(&mut request, io_control_code, &device_context) {
+        _ => match evt_io_device_control_internal(&mut request, io_control_code, device_context) {
             Ok(()) => request.complete(STATUS_SUCCESS),
             Err(e) => request.complete(e),
         },

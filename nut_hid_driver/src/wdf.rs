@@ -47,7 +47,7 @@ impl WdfContextTypeInfo {
         Self(WDF_OBJECT_CONTEXT_TYPE_INFO {
             Size: core::mem::size_of::<WDF_OBJECT_CONTEXT_TYPE_INFO>() as ULONG,
             ContextName: name.as_ptr(),
-            ContextSize: core::mem::size_of::<Option<T::Type>>(),
+            ContextSize: core::mem::size_of::<Option<T>>(),
             UniqueType: std::ptr::null(),
             EvtDriverGetUniqueContextType: None,
         })
@@ -58,9 +58,7 @@ impl WdfContextTypeInfo {
     }
 }
 
-pub trait WdfContext {
-    type Type: Clone;
-
+pub trait WdfContext: Sized + Send + Sync {
     unsafe extern "C" fn destroy(object: WDFOBJECT) {
         debug!("Destroy context!");
         unsafe {
@@ -77,7 +75,7 @@ pub trait WdfContext {
         attributes
     }
 
-    fn get_raw(object: WDFOBJECT) -> *mut Option<Self::Type> {
+    fn get_raw(object: WDFOBJECT) -> *mut Option<Self> {
         let context_ptr: *mut c_void;
         unsafe {
             context_ptr = call_unsafe_wdf_function_binding!(
@@ -87,18 +85,17 @@ pub trait WdfContext {
             );
         }
         assert!(!context_ptr.is_null());
-        context_ptr as *mut Option<Self::Type>
+        context_ptr as *mut Option<Self>
     }
 
-    fn from_object(object: WDFOBJECT) -> Self::Type {
-        unsafe {
-            let ptr = Self::get_raw(object);
-            let val = (*ptr).as_ref();
-            val.expect("Object was never initialized").clone()
-        }
+    /// # Safety
+    /// The object must not be destroyed while the returned reference is in use.
+    unsafe fn from_object<'a>(object: WDFOBJECT) -> &'a Self {
+        let context = unsafe { &*Self::get_raw(object) };
+        context.as_ref().expect("Object was never initialized")
     }
 
-    fn init(object: WDFOBJECT, data: Option<Self::Type>) {
+    fn init(object: WDFOBJECT, data: Option<Self>) {
         let ptr = Self::get_raw(object);
         unsafe {
             ptr.write(data);
