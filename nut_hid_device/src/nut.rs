@@ -205,6 +205,12 @@ struct Identification {
 /// How long to ignore a forced shutdown that was set before we started
 const FORCED_SHUTDOWN_DELAY: Duration = Duration::from_secs(180);
 
+/// Charge in percent that must be confirmed before it is reported
+const LOW_CHARGE: f64 = 10.0;
+
+/// How long a low charge must last, nut refreshes the charge of usb devices every 30 seconds
+const LOW_CHARGE_CONFIRM_TIME: Duration = Duration::from_secs(40);
+
 pub struct NutState {
     pending: VecDeque<(u8, Vec<u8>)>,
     connection: Option<Connection>,
@@ -212,6 +218,7 @@ pub struct NutState {
     status: PresentStatus,
     started: Instant,
     seen_normal_status: bool,
+    low_charge_since: Option<Instant>,
 }
 
 pub struct NutDevice {
@@ -308,6 +315,15 @@ impl NutState {
         self.seen_normal_status || self.started.elapsed() >= FORCED_SHUTDOWN_DELAY
     }
 
+    fn accept_charge(&mut self, charge: f64, low_battery: bool) -> bool {
+        if charge > LOW_CHARGE {
+            self.low_charge_since = None;
+            return true;
+        }
+        let since = self.low_charge_since.get_or_insert_with(Instant::now);
+        low_battery || since.elapsed() >= LOW_CHARGE_CONFIRM_TIME
+    }
+
     fn update(&mut self) -> Result<(), ClientError> {
         let ups_status = self.get_str("ups.status")?.or(Some("".into())).unwrap();
         let battery_charger_status = self
@@ -328,7 +344,14 @@ impl NutState {
         let charge = if present_status.shutdown_imminent {
             Some(0.0)
         } else {
-            self.get_number("battery.charge")?
+            let low_battery = present_status.below_remaining_capacity_limit;
+            self.get_number("battery.charge")?.filter(|charge| {
+                let accept = self.accept_charge(*charge, low_battery);
+                if !accept {
+                    warn!("Waiting for low charge to be confirmed: {charge}");
+                }
+                accept
+            })
         };
 
         if let Some(value) = charge {
@@ -503,6 +526,7 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
             status,
             started: Instant::now(),
             seen_normal_status: false,
+            low_charge_since: None,
         }
         .into(),
     }
@@ -665,6 +689,7 @@ mod tests {
             status: PresentStatus::unknown(),
             started: Instant::now().checked_sub(ago).unwrap(),
             seen_normal_status: false,
+            low_charge_since: None,
         }
     }
 
@@ -689,5 +714,24 @@ mod tests {
     fn forced_shutdown_can_be_removed_from_status() {
         assert_eq!(without_forced_shutdown("FSD OB LB"), "OB LB");
         assert_eq!(without_forced_shutdown("OL"), "OL");
+    }
+
+    #[test]
+    fn low_charge_must_last() {
+        let mut state = state_started(Duration::ZERO);
+        assert!(state.accept_charge(55.0, false));
+        assert!(!state.accept_charge(3.0, false));
+
+        state.low_charge_since = Instant::now().checked_sub(LOW_CHARGE_CONFIRM_TIME);
+        assert!(state.accept_charge(3.0, false));
+
+        assert!(state.accept_charge(55.0, false));
+        assert!(!state.accept_charge(3.0, false));
+    }
+
+    #[test]
+    fn low_charge_with_low_battery_status_is_immediate() {
+        let mut state = state_started(Duration::ZERO);
+        assert!(state.accept_charge(3.0, true));
     }
 }
