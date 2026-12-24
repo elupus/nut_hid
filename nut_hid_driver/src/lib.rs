@@ -7,7 +7,7 @@ use wdk_sys::{
     _HID_DESCRIPTOR__HID_DESCRIPTOR_DESC_LIST, _WDF_IO_QUEUE_DISPATCH_TYPE,
     _WDF_TRI_STATE::WdfUseDefault, HID_DESCRIPTOR, HID_DEVICE_ATTRIBUTES, NT_ERROR, NT_SUCCESS,
     NTSTATUS, PCUNICODE_STRING, PDRIVER_OBJECT, STATUS_INVALID_BUFFER_SIZE,
-    STATUS_INVALID_PARAMETER, STATUS_NOT_IMPLEMENTED, STATUS_SUCCESS, STATUS_UNSUCCESSFUL, ULONG, UNICODE_STRING, WCHAR,
+    STATUS_INVALID_PARAMETER, STATUS_NOT_IMPLEMENTED, STATUS_SUCCESS, ULONG, UNICODE_STRING, WCHAR,
     WDF_DRIVER_CONFIG, WDF_IO_QUEUE_CONFIG, WDF_IO_QUEUE_DISPATCH_TYPE, WDF_NO_HANDLE,
     WDF_NO_OBJECT_ATTRIBUTES, WDF_OBJECT_ATTRIBUTES, WDF_OBJECT_CONTEXT_TYPE_INFO, WDFDEVICE,
     WDFDEVICE_INIT, WDFDRIVER, WDFOBJECT, WDFQUEUE, WDFREQUEST, call_unsafe_wdf_function_binding,
@@ -22,7 +22,7 @@ mod wdf;
 use hid::*;
 use log::{debug, info, warn};
 use nut_hid_device::*;
-use std::sync::mpsc::{SendError, Sender, channel};
+use std::sync::mpsc::{Sender, channel};
 use wdf::*;
 
 use std::ffi::OsStr;
@@ -53,12 +53,11 @@ impl Worker {
         }
     }
 
-    fn send(&self, io_control_code: u32, request: WdfRequest) -> Result<(), WdfRequest> {
-        match &self.sender {
-            Some(sender) => sender
-                .send((io_control_code, request))
-                .map_err(|SendError((_, request))| request),
-            None => Err(request),
+    fn send(&self, io_control_code: u32, request: WdfRequest) {
+        if let Some(sender) = &self.sender
+            && sender.send((io_control_code, request)).is_err()
+        {
+            warn!("Failed to send to worker, worker has stopped");
         }
     }
 }
@@ -352,10 +351,7 @@ extern "C" fn evt_io_device_control(
 
     match io_control_code {
         IOCTL_HID_READ_REPORT | IOCTL_HID_WRITE_REPORT => {
-            if let Err(request) = device_context.worker.send(io_control_code, request) {
-                warn!("Failed to send to worker, worker has stopped");
-                request.complete(STATUS_UNSUCCESSFUL);
-            }
+            device_context.worker.send(io_control_code, request);
         }
         _ => match evt_io_device_control_internal(&mut request, io_control_code, &device_context) {
             Ok(()) => request.complete(STATUS_SUCCESS),

@@ -11,10 +11,11 @@ use wdk_sys::{
 };
 use wdk_sys::{
     DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT32, DEVPROPKEY, DEVPROPTYPE, GUID, STATUS_BAD_DATA,
-    STATUS_BUFFER_TOO_SMALL, STATUS_SUCCESS, WDF_DEVICE_PROPERTY_DATA,
+    STATUS_BUFFER_TOO_SMALL, STATUS_SUCCESS, STATUS_UNSUCCESSFUL, WDF_DEVICE_PROPERTY_DATA,
 };
 
 use std::marker::PhantomData;
+use std::mem::ManuallyDrop;
 use crate::backports::from_utf16le_lossy;
 
 pub fn wdf_object_attributes_init() -> WDF_OBJECT_ATTRIBUTES {
@@ -154,7 +155,15 @@ impl WdfRequest {
     }
 
     pub fn complete(self, status: NTSTATUS) {
-        unsafe { call_unsafe_wdf_function_binding!(WdfRequestComplete, self.0, status) }
+        let request = ManuallyDrop::new(self);
+        unsafe { call_unsafe_wdf_function_binding!(WdfRequestComplete, request.0, status) }
+    }
+}
+
+impl Drop for WdfRequest {
+    fn drop(&mut self) {
+        warn!("Request dropped without being completed");
+        unsafe { call_unsafe_wdf_function_binding!(WdfRequestComplete, self.0, STATUS_UNSUCCESSFUL) }
     }
 }
 
