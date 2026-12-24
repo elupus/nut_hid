@@ -22,7 +22,7 @@ mod password;
 mod wdf;
 
 use hid::*;
-use log::{debug, info, warn};
+use log::{debug, error, info, warn};
 use nut_hid_device::constants::EVENT_TARGET;
 use nut_hid_device::*;
 use std::sync::mpsc::{Sender, channel};
@@ -171,30 +171,37 @@ fn wdf_device_create(
     Ok(device)
 }
 
-fn get_device_config(device: WDFDEVICE) -> Result<DeviceConfig, NTSTATUS> {
+/// Why the device failed to start
+type StartError = (&'static str, NTSTATUS);
+
+fn get_device_config(device: WDFDEVICE) -> Result<DeviceConfig, StartError> {
     let host = wdf_device_query_property_string(
         device,
         constants::DEVPROP_NUTHID_GUID,
         constants::DEVPROP_NUTHID_KEY_HOST,
-    )?;
+    )
+    .map_err(|status| ("can't read the host setting", status))?;
 
     let port = wdf_device_query_property_u32(
         device,
         constants::DEVPROP_NUTHID_GUID,
         constants::DEVPROP_NUTHID_KEY_PORT,
-    )?;
+    )
+    .map_err(|status| ("can't read the port setting", status))?;
 
     let backend = wdf_device_query_property_string(
         device,
         constants::DEVPROP_NUTHID_GUID,
         constants::DEVPROP_NUTHID_KEY_BACKEND,
-    )?;
+    )
+    .map_err(|status| ("can't read the backend setting", status))?;
 
     let username = wdf_device_query_property_string(
         device,
         constants::DEVPROP_NUTHID_GUID,
         constants::DEVPROP_NUTHID_KEY_USERNAME,
-    )?;
+    )
+    .map_err(|status| ("can't read the username setting", status))?;
 
     let login = if username.is_empty() {
         None
@@ -242,6 +249,16 @@ extern "C" fn evt_driver_device_add(
 ) -> NTSTATUS {
     debug!("EvtDriverDeviceAdd Entered!");
 
+    match add_device(device_init) {
+        Ok(()) => STATUS_SUCCESS,
+        Err((reason, status)) => {
+            error!(target: EVENT_TARGET, "Failed to start, {reason}: {status:#x}");
+            status
+        }
+    }
+}
+
+fn add_device(device_init: *mut WDFDEVICE_INIT) -> Result<(), StartError> {
     let mut attributes = DeviceContext::get_object_attributes();
 
     unsafe {
@@ -263,34 +280,24 @@ extern "C" fn evt_driver_device_add(
     }
 
     debug!("Creating device");
-    let device = match wdf_device_create(device_init, &mut attributes) {
-        Err(status) => return status,
-        Ok(device) => device,
-    };
+    let device = wdf_device_create(device_init, &mut attributes)
+        .map_err(|status| ("can't create the device", status))?;
 
     DeviceContext::init(device as WDFOBJECT, None);
 
     debug!("Getting device config");
-    let device_config = match get_device_config(device) {
-        Err(status) => return status,
-        Ok(device_config) => device_config,
-    };
+    let device_config = get_device_config(device)?;
     info!(
         target: EVENT_TARGET,
         "Starting with backend {}, {}:{}", device_config.backend, device_config.host, device_config.port
     );
 
     debug!("Creating default queue");
-    let _queue = match create_default_queue(device) {
-        Err(status) => return status,
-        Ok(queue) => queue,
-    };
+    create_default_queue(device).map_err(|status| ("can't create the queue", status))?;
 
     debug!("Build hid descriptors");
-    let hid_device = match nut_hid_device::from_config(device_config) {
-        Err(_error) => return STATUS_NOT_SUPPORTED,
-        Ok(device) => device,
-    };
+    let hid_device = nut_hid_device::from_config(device_config)
+        .map_err(|_| ("unknown backend", STATUS_NOT_SUPPORTED))?;
     let hid_data = hid_device.data().read().unwrap();
 
     let hid_report_desc = &hid_data.report_descriptor;
@@ -332,7 +339,7 @@ extern "C" fn evt_driver_device_add(
 
     DeviceContext::init(device as WDFOBJECT, Some(context));
 
-    STATUS_SUCCESS
+    Ok(())
 }
 
 extern "C" fn evt_driver_unload(_driver: WDFDRIVER) {

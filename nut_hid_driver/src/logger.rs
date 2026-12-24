@@ -1,3 +1,5 @@
+use std::panic;
+
 use log::*;
 use nut_hid_device::constants::EVENT_TARGET;
 use wdk::println;
@@ -69,5 +71,9 @@ impl WdkLogger {
             }
             Ok(_) => (),
         }
+
+        panic::set_hook(Box::new(|info| {
+            error!(target: EVENT_TARGET, "Internal error, {info}");
+        }));
     }
 }
