@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -233,6 +234,7 @@ pub struct NutDevice {
     device: RwLock<DeviceData>,
     device_config: DeviceConfig,
     state: Mutex<NutState>,
+    power_changed: AtomicBool,
 }
 
 fn connect(config: &DeviceConfig) -> Result<(Connection, String), ClientError> {
@@ -282,6 +284,29 @@ fn runtime_report(seconds: f64) -> Vec<u8> {
 }
 
 impl NutState {
+    fn new() -> Self {
+        Self {
+            connection: None,
+            name: "".into(),
+            pending: VecDeque::new(),
+            status: PresentStatus::unknown(),
+            started: Instant::now(),
+            seen_normal_status: false,
+            low_charge_since: None,
+            lost_contact_since: None,
+            lost_contact_expired: false,
+            ignored_forced_shutdown: false,
+            logged_in: None,
+        }
+    }
+
+    /// Start over, what we knew can be outdated after sleep
+    fn reset(&mut self) {
+        /* the connection is likely dead, so don't wait for a logout */
+        self.connection = None;
+        *self = Self::new();
+    }
+
     fn get_number(&mut self, variable: &str) -> Result<Option<f64>, ClientError> {
         let Some(value) = self.get_str(variable)? else {
             return Ok(None);
@@ -521,20 +546,35 @@ impl PresentStatus {
     }
 }
 
+impl NutDevice {
+    fn reset_if_power_changed(&self, state: &mut NutState) {
+        if self.power_changed.swap(false, Ordering::Relaxed) {
+            debug!("Power changed, starting over");
+            state.reset();
+        }
+    }
+}
+
 impl Device for NutDevice {
     fn data(&self) -> &RwLock<DeviceData> {
         &self.device
     }
 
+    fn power_changed(&self) {
+        self.power_changed.store(true, Ordering::Relaxed);
+    }
+
     fn read(&self) -> Option<(u8, Vec<u8>)> {
         /* get all pending */
         let mut state = self.state.lock().unwrap();
+        self.reset_if_power_changed(&mut state);
         if let Some(report) = state.pending.pop_front() {
             return Some(report);
         }
 
         /* only update periodically */
         thread::sleep(Duration::from_secs(2));
+        self.reset_if_power_changed(&mut state);
 
         let mut connected = false;
         if state.connection.is_none() {
@@ -621,20 +661,8 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
     NutDevice {
         device: RwLock::new(device),
         device_config: device_config,
-        state: NutState {
-            connection: None,
-            name: "".into(),
-            pending: VecDeque::new(),
-            status,
-            started: Instant::now(),
-            seen_normal_status: false,
-            low_charge_since: None,
-            lost_contact_since: None,
-            lost_contact_expired: false,
-            ignored_forced_shutdown: false,
-            logged_in: None,
-        }
-        .into(),
+        state: NutState::new().into(),
+        power_changed: false.into(),
     }
 }
 
@@ -788,19 +816,9 @@ mod tests {
     }
 
     fn state_started(ago: Duration) -> NutState {
-        NutState {
-            pending: VecDeque::new(),
-            connection: None,
-            name: "".into(),
-            status: PresentStatus::unknown(),
-            started: Instant::now().checked_sub(ago).unwrap(),
-            seen_normal_status: false,
-            low_charge_since: None,
-            lost_contact_since: None,
-            lost_contact_expired: false,
-            ignored_forced_shutdown: false,
-            logged_in: None,
-        }
+        let mut state = NutState::new();
+        state.started = Instant::now().checked_sub(ago).unwrap();
+        state
     }
 
     #[test]
@@ -864,5 +882,31 @@ mod tests {
             let empty = (REPORT_ID_REMAININGCAPACITY, vec![0]);
             assert_eq!(state.pending.contains(&empty), expected, "{status:?}");
         }
+    }
+
+    #[test]
+    fn power_change_forgets_what_was_known() {
+        let device = new_nut_device(DeviceConfig::default());
+        let mut state = device.state.lock().unwrap();
+        let expired = Instant::now().checked_sub(LOW_CHARGE_CONFIRM_TIME);
+        state.status = PresentStatus::from_status("OB", "");
+        state.low_charge_since = expired;
+        state.lost_contact_since = expired;
+        assert!(state.accept_forced_shutdown("OB"));
+
+        device.reset_if_power_changed(&mut state);
+        assert!(state.accept_forced_shutdown("FSD OL"));
+
+        device.power_changed();
+        device.reset_if_power_changed(&mut state);
+        assert!(!state.accept_forced_shutdown("FSD OL"));
+        assert!(!state.accept_charge(3.0, false));
+        state.push_lost_connection("test");
+        assert!(
+            state
+                .pending
+                .iter()
+                .all(|(id, _)| *id == REPORT_ID_PRESENTSTATUS)
+        );
     }
 }

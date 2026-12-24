@@ -38,6 +38,9 @@ pub struct DeviceConfig {
 pub trait Device: Send + Sync {
     fn data(&self) -> &RwLock<DeviceData>;
     fn read(&self) -> Option<(u8, Vec<u8>)>;
+
+    /// Called when the device powers down or up, like for sleep
+    fn power_changed(&self) {}
 }
 
 pub fn from_config(config: DeviceConfig) -> Result<Arc<dyn Device>, DeviceError> {

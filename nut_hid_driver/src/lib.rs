@@ -9,7 +9,8 @@ use wdk_sys::{
     NTSTATUS, PCUNICODE_STRING, PDRIVER_OBJECT, STATUS_INVALID_BUFFER_SIZE,
     STATUS_INVALID_PARAMETER, STATUS_NOT_IMPLEMENTED, STATUS_SUCCESS, ULONG, UNICODE_STRING, WCHAR,
     WDF_DRIVER_CONFIG, WDF_IO_QUEUE_CONFIG, WDF_IO_QUEUE_DISPATCH_TYPE, WDF_NO_HANDLE,
-    WDF_NO_OBJECT_ATTRIBUTES, WDF_OBJECT_ATTRIBUTES, WDF_OBJECT_CONTEXT_TYPE_INFO, WDFDEVICE,
+    WDF_NO_OBJECT_ATTRIBUTES, WDF_OBJECT_ATTRIBUTES, WDF_OBJECT_CONTEXT_TYPE_INFO,
+    WDF_PNPPOWER_EVENT_CALLBACKS, WDF_POWER_DEVICE_STATE, WDFDEVICE,
     WDFDEVICE_INIT, WDFDRIVER, WDFOBJECT, WDFQUEUE, WDFREQUEST, call_unsafe_wdf_function_binding,
 };
 
@@ -215,6 +216,26 @@ fn get_device_config(device: WDFDEVICE) -> Result<DeviceConfig, NTSTATUS> {
     })
 }
 
+extern "C" fn evt_device_d0_entry(
+    device: WDFDEVICE,
+    previous_state: WDF_POWER_DEVICE_STATE,
+) -> NTSTATUS {
+    debug!("Device powering up from state {previous_state}");
+    let context = unsafe { DeviceContext::from_object(device as WDFOBJECT) };
+    context.hid_device.power_changed();
+    STATUS_SUCCESS
+}
+
+extern "C" fn evt_device_d0_exit(
+    device: WDFDEVICE,
+    target_state: WDF_POWER_DEVICE_STATE,
+) -> NTSTATUS {
+    debug!("Device powering down to state {target_state}");
+    let context = unsafe { DeviceContext::from_object(device as WDFOBJECT) };
+    context.hid_device.power_changed();
+    STATUS_SUCCESS
+}
+
 extern "C" fn evt_driver_device_add(
     _driver: WDFDRIVER,
     device_init: *mut WDFDEVICE_INIT,
@@ -225,6 +246,20 @@ extern "C" fn evt_driver_device_add(
 
     unsafe {
         call_unsafe_wdf_function_binding!(WdfFdoInitSetFilter, device_init);
+    }
+
+    let mut power_callbacks = WDF_PNPPOWER_EVENT_CALLBACKS {
+        Size: size_of::<WDF_PNPPOWER_EVENT_CALLBACKS>() as ULONG,
+        EvtDeviceD0Entry: Some(evt_device_d0_entry),
+        EvtDeviceD0Exit: Some(evt_device_d0_exit),
+        ..Default::default()
+    };
+    unsafe {
+        call_unsafe_wdf_function_binding!(
+            WdfDeviceInitSetPnpPowerEventCallbacks,
+            device_init,
+            &mut power_callbacks,
+        );
     }
 
     debug!("Creating device");
