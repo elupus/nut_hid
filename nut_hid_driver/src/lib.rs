@@ -31,7 +31,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(device: Arc<dyn Device + Send + Sync>) -> Self {
+    fn new(device: Arc<dyn Device>) -> Self {
         info!("Spawning worker thread");
         let (sender, receiver) = channel();
         let handle = thread::spawn(move || {
@@ -76,7 +76,7 @@ impl Drop for Worker {
 }
 
 struct DeviceContext {
-    hid_device: Arc<dyn Device + Send + Sync>,
+    hid_device: Arc<dyn Device>,
     hid_device_desc: HID_DESCRIPTOR,
     hid_device_attr: HID_DEVICE_ATTRIBUTES,
     worker: Worker,
@@ -228,12 +228,10 @@ extern "C" fn evt_driver_device_add(
     };
 
     debug!("Build hid descriptors");
-    let hid_device = Arc::new(
-        match nut_hid_device::DeviceEnum::from_config(device_config) {
-            Err(_error) => return STATUS_NOT_SUPPORTED,
-            Ok(device) => device,
-        },
-    );
+    let hid_device = match nut_hid_device::from_config(device_config) {
+        Err(_error) => return STATUS_NOT_SUPPORTED,
+        Ok(device) => device,
+    };
     let hid_data = hid_device.data().read().unwrap();
 
     let hid_report_desc = &hid_data.report_descriptor;
