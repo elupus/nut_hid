@@ -211,6 +211,10 @@ const LOW_CHARGE: f64 = 10.0;
 /// How long a low charge must last, nut refreshes the charge of usb devices every 30 seconds
 const LOW_CHARGE_CONFIRM_TIME: Duration = Duration::from_secs(40);
 
+/// How long to wait for contact on battery before reporting an empty battery,
+/// same as DEADTIME + HOSTSYNC of a secondary nut client
+const LOST_CONTACT_TIME: Duration = Duration::from_secs(30);
+
 pub struct NutState {
     pending: VecDeque<(u8, Vec<u8>)>,
     connection: Option<Connection>,
@@ -219,6 +223,7 @@ pub struct NutState {
     started: Instant,
     seen_normal_status: bool,
     low_charge_since: Option<Instant>,
+    lost_contact_since: Option<Instant>,
 }
 
 pub struct NutDevice {
@@ -284,6 +289,20 @@ impl NutState {
             REPORT_ID_PRESENTSTATUS,
             struct_to_vec(self.status.with_communication_lost()),
         )
+    }
+
+    fn push_lost_connection(&mut self) {
+        let since = self.lost_contact_since.get_or_insert_with(Instant::now);
+        let expired = since.elapsed() >= LOST_CONTACT_TIME;
+        let on_battery = self.status.discharging && !self.status.ac_present;
+
+        if expired && on_battery {
+            warn!("Lost contact while on battery, reporting empty battery");
+            self.pending
+                .push_back((REPORT_ID_REMAININGCAPACITY, percent_report(0.0)));
+        }
+        let report = self.lost_connection_report();
+        self.pending.push_back(report);
     }
 
     fn get_str(&mut self, variable: &str) -> Result<Option<String>, ClientError> {
@@ -372,13 +391,13 @@ impl NutState {
         /* no status yet says nothing about line power, so keep what we had */
         if matches!(ups_status.trim(), "" | "WAIT") {
             debug!("No ups status available");
-            let report = self.lost_connection_report();
-            self.pending.push_back(report);
+            self.push_lost_connection();
             return Ok(());
         }
 
         debug!("Present status: {:?}", present_status);
         self.status = present_status;
+        self.lost_contact_since = None;
 
         self.pending
             .push_back((REPORT_ID_PRESENTSTATUS, struct_to_vec(present_status)));
@@ -448,7 +467,8 @@ impl Device for NutDevice {
             let (connection, name) = match connect(&self.device_config) {
                 Err(err) => {
                     error!("Failed to connect {:?}", err);
-                    return Some(state.lost_connection_report());
+                    state.push_lost_connection();
+                    return state.pending.pop_front();
                 }
                 Ok((connection, name)) => (connection, name),
             };
@@ -465,7 +485,7 @@ impl Device for NutDevice {
             }
 
             state.pending.clear();
-            return Some(state.lost_connection_report());
+            state.push_lost_connection();
         }
 
         state.pending.pop_front()
@@ -527,6 +547,7 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
             started: Instant::now(),
             seen_normal_status: false,
             low_charge_since: None,
+            lost_contact_since: None,
         }
         .into(),
     }
@@ -690,6 +711,7 @@ mod tests {
             started: Instant::now().checked_sub(ago).unwrap(),
             seen_normal_status: false,
             low_charge_since: None,
+            lost_contact_since: None,
         }
     }
 
@@ -733,5 +755,26 @@ mod tests {
     fn low_charge_with_low_battery_status_is_immediate() {
         let mut state = state_started(Duration::ZERO);
         assert!(state.accept_charge(3.0, true));
+    }
+
+    #[test]
+    fn lost_contact_on_battery_is_reported_as_empty() {
+        let on_battery = PresentStatus::from_status("OB", "");
+        let on_mains = PresentStatus::from_status("OL CHRG", "");
+        let expired = Instant::now().checked_sub(LOST_CONTACT_TIME);
+
+        for (status, lost_contact_since, expected) in [
+            (on_battery, expired, true),
+            (on_battery, None, false),
+            (on_mains, expired, false),
+            (PresentStatus::unknown(), expired, false),
+        ] {
+            let mut state = state_started(Duration::ZERO);
+            state.status = status;
+            state.lost_contact_since = lost_contact_since;
+            state.push_lost_connection();
+            let empty = (REPORT_ID_REMAININGCAPACITY, vec![0]);
+            assert_eq!(state.pending.contains(&empty), expected, "{status:?}");
+        }
     }
 }
