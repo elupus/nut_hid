@@ -27,14 +27,53 @@ use wdf::*;
 
 use std::ffi::OsStr;
 
-struct AutoDropHandle(Option<JoinHandle<()>>);
+struct Worker {
+    sender: Option<Sender<(u32, WdfRequest)>>,
+    handle: Option<JoinHandle<()>>,
+}
 
-impl Drop for AutoDropHandle {
+impl Worker {
+    fn new(device: Arc<dyn Device + Send + Sync>) -> Self {
+        info!("Spawning worker thread");
+        let (sender, receiver) = channel();
+        let handle = thread::spawn(move || {
+            debug!("Worker thread started");
+            for (io_control_code, mut request) in receiver {
+                match evt_io_device_control_device(&mut request, io_control_code, &*device) {
+                    Ok(()) => request.complete(STATUS_SUCCESS),
+                    Err(e) => request.complete(e),
+                }
+            }
+            debug!("Worker thread closing");
+        });
+
+        Self {
+            sender: Some(sender),
+            handle: Some(handle),
+        }
+    }
+
+    fn send(&self, io_control_code: u32, request: WdfRequest) -> Result<(), WdfRequest> {
+        match &self.sender {
+            Some(sender) => sender
+                .send((io_control_code, request))
+                .map_err(|SendError((_, request))| request),
+            None => Err(request),
+        }
+    }
+}
+
+impl Drop for Worker {
     fn drop(&mut self) {
-        debug!("Joining thread");
-        match self.0.take().unwrap().join() {
-            Ok(()) => debug!("Thread joined"),
-            Err(_) => warn!("Worker thread had panicked"),
+        // The thread runs until the channel is closed
+        drop(self.sender.take());
+
+        if let Some(handle) = self.handle.take() {
+            debug!("Joining thread");
+            match handle.join() {
+                Ok(()) => debug!("Thread joined"),
+                Err(_) => warn!("Worker thread had panicked"),
+            }
         }
     }
 }
@@ -43,10 +82,7 @@ struct DeviceContext<'a> {
     hid_device: Arc<dyn Device + 'a>,
     hid_device_desc: HID_DESCRIPTOR,
     hid_device_attr: HID_DEVICE_ATTRIBUTES,
-    worker: Sender<(u32, WdfRequest)>,
-
-    #[allow(unused)] 
-    worker_handle: AutoDropHandle
+    worker: Worker,
 }
 
 
@@ -229,7 +265,7 @@ extern "C" fn evt_driver_device_add(
     };
     drop(hid_data);
 
-    let (worker, worker_handle) = create_device_worker(hid_device.clone());
+    let worker = Worker::new(hid_device.clone());
 
     debug!(
         "Creating device context for: {:#?}, {:#?}",
@@ -240,7 +276,6 @@ extern "C" fn evt_driver_device_add(
         hid_device_desc: hid_device_desc,
         hid_device_attr: hid_device_attr,
         worker: worker,
-        worker_handle: AutoDropHandle(Some(worker_handle))
     };
 
     DeviceContext::init(device as WDFOBJECT, Some(Arc::new(context)));
@@ -317,12 +352,9 @@ extern "C" fn evt_io_device_control(
 
     match io_control_code {
         IOCTL_HID_READ_REPORT | IOCTL_HID_WRITE_REPORT => {
-            match device_context.worker.send((io_control_code, request)) {
-                Ok(_) => (),
-                Err(SendError((_, request))) => {
-                    warn!("Failed to send to worker, worker has stopped");
-                    request.complete(STATUS_UNSUCCESSFUL);
-                }
+            if let Err(request) = device_context.worker.send(io_control_code, request) {
+                warn!("Failed to send to worker, worker has stopped");
+                request.complete(STATUS_UNSUCCESSFUL);
             }
         }
         _ => match evt_io_device_control_internal(&mut request, io_control_code, &device_context) {
@@ -597,21 +629,4 @@ fn create_default_queue(device: WDFDEVICE) -> Result<WDFQUEUE, NTSTATUS> {
     }
 
     return Ok(queue);
-}
-
-fn create_device_worker(device: Arc<dyn Device + Send + Sync>) -> (Sender<(u32, WdfRequest)>, JoinHandle<()>) {
-    info!("Spawning worker thread");
-    let (sender, receiver) = channel();
-    let handle = thread::spawn(move || {
-        debug!("Worker thread started");
-        for (io_control_code, mut request) in receiver {
-            match evt_io_device_control_device(&mut request, io_control_code, &*device) {
-                Ok(()) => request.complete(STATUS_SUCCESS),
-                Err(e) => request.complete(e),
-            }
-        }
-        debug!("Worker thread closing");
-    });
-
-    (sender, handle)
 }
