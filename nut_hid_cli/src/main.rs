@@ -7,8 +7,12 @@ mod properties;
 use constants::*;
 use properties::*;
 
+use windows::Win32::Devices::DeviceAndDriverInstallation::{
+    DiUninstallDevice, SP_DEVINFO_DATA, SetupDiCreateDeviceInfoList, SetupDiOpenDeviceInfoW,
+};
 use windows::Win32::Devices::Enumeration::Pnp::SwDeviceClose;
-use windows::Win32::Foundation::S_OK;
+use windows::Win32::Foundation::{ERROR_NO_SUCH_DEVINST, HWND, S_OK};
+use windows::core::{BOOL, Owned};
 use windows::{
     Win32::Devices::Enumeration::Pnp::{
         HSWDEVICE, SW_DEVICE_CREATE_INFO, SW_DEVICE_LIFETIME, SWDeviceCapabilitiesDriverRequired,
@@ -56,7 +60,7 @@ enum Commands {
     /// Create a new device
     Create(CreateArgs),
 
-    /// Delete a installed device
+    /// Delete the created device
     Delete,
 }
 
@@ -189,8 +193,34 @@ fn create(args: CreateArgs) {
     drop(device);
 }
 
-fn delete() {
-    println!("Please use pnputil /remove-device <INSTANCE_ID>");
+fn delete() -> windows::core::Result<()> {
+    let mut info = SP_DEVINFO_DATA {
+        cbSize: size_of::<SP_DEVINFO_DATA>() as u32,
+        ..Default::default()
+    };
+    let mut need_reboot = BOOL::default();
+
+    unsafe {
+        let devices = Owned::new(SetupDiCreateDeviceInfoList(None, None)?);
+
+        match SetupDiOpenDeviceInfoW(*devices, DEVICE_INSTANCE_ID, None, 0, Some(&mut info)) {
+            Err(err) if err.code() == ERROR_NO_SUCH_DEVINST.to_hresult() => {
+                println!("No device to delete");
+                return Ok(());
+            }
+            result => result?,
+        }
+
+        println!("Deleting device");
+        DiUninstallDevice(HWND::default(), *devices, &info, 0, Some(&mut need_reboot))?;
+    }
+
+    if need_reboot.as_bool() {
+        println!("Device deleted, reboot required to complete");
+    } else {
+        println!("Device deleted");
+    }
+    Ok(())
 }
 
 fn main() {
@@ -201,7 +231,10 @@ fn main() {
             create(create_args);
         }
         Commands::Delete => {
-            delete();
+            if let Err(err) = delete() {
+                eprintln!("Failed to delete device: {err}");
+                std::process::exit(1);
+            }
         }
     }
 }

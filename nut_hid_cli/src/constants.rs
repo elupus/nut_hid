@@ -16,5 +16,6 @@ pub const DEVPROP_NUTHID_KEY_BACKEND: u32 = 4;
 pub const ENUMERATOR_NAME: PCWSTR = w!("NutHidEnumerator");
 pub const HARDWARE_IDS: PCWSTR = w!("root\\NutHidDevice\0");
 pub const INSTANCE_ID: PCWSTR = w!("NutHidInstance");
+pub const DEVICE_INSTANCE_ID: PCWSTR = w!("SWD\\NutHidEnumerator\\NutHidInstance");
 pub const DEVICE_DESCRIPTION: PCWSTR = w!("NUT Hid Device");
 pub const PARENT_DEVICE_INSTANCE: PCWSTR = w!("HTREE\\ROOT\\0");

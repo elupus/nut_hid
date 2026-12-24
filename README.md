@@ -55,6 +55,12 @@ src/                    # Driver source code
    nut_hid_cli create --backend nut --host <NUT_HOST> --port <NUT_PORT>
    ```
 
+4. **Remove the virtual device:**
+
+   ```bat
+   nut_hid_cli delete
+   ```
+
 ## Usage
 
 - The CLI utility (`nut_hid_cli`) can be used to create a virtual HID device with configurable properties.
