@@ -227,7 +227,11 @@ pub fn new_device_data(status: PresentStatus) -> DeviceData {
             (REPORT_ID_DESIGNCAPACITY, percent_report(100.0)),
             (REPORT_ID_FULLCHRGECAPACITY, percent_report(100.0)),
         ]),
-        strings: HashMap::new(),
+        strings: HashMap::from([
+            (STRING_ID_PRODUCT, NUT_HID_PRODUCT.into()),
+            (STRING_ID_SERIAL, NUT_HID_SERIALNUMBER.into()),
+            (STRING_ID_MANUFACTURER, NUT_HID_MANUFACTURER.into()),
+        ]),
         vendor_id: NUT_HID_VID,
         product_id: NUT_HID_PID,
         version: NUT_HID_VERSION,
