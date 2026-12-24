@@ -39,7 +39,8 @@
             "args": [
                 "-t",
                 "${config:nut-hid.target_host}",
-                "${config:nut-hid.target_path}\\add.bat"
+                "${config:nut-hid.target_path}\\nut_hid_cli.exe",
+                "create"
             ],
             "isBackground": true,
             "problemMatcher": [],

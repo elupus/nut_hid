@@ -52,7 +52,7 @@ src/                    # Driver source code
 3. **Add a virtual device:**
 
    ```bat
-   nut_hid_cli --backend nut --host <NUT_HOST> --port <NUT_PORT>
+   nut_hid_cli create --backend nut --host <NUT_HOST> --port <NUT_PORT>
    ```
 
 ## Usage
