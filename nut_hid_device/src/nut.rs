@@ -199,8 +199,8 @@ struct PresentStatus {
 #[derive(Debug, Default, BinarySerde, PartialEq, Eq)]
 struct Identification {
     i_product: u8,
-    i_manufacturer: u8,
     i_serial: u8,
+    i_manufacturer: u8,
 }
 
 /// How long to ignore a forced shutdown that was set before we started
@@ -784,8 +784,8 @@ mod tests {
     fn identification() {
         let value = Identification {
             i_product: 1,
-            i_manufacturer: 2,
-            i_serial: 3,
+            i_serial: 2,
+            i_manufacturer: 3,
             ..Default::default()
         };
 
