@@ -288,7 +288,22 @@ impl NutState {
     }
 
     fn update(&mut self) -> Result<(), ClientError> {
-        if let Some(value) = self.get_number("battery.charge")? {
+        let ups_status = self.get_str("ups.status")?.or(Some("".into())).unwrap();
+        let battery_charger_status = self
+            .get_str("battery.charger.status")?
+            .or(Some("".into()))
+            .unwrap();
+
+        let present_status = PresentStatus::from_status(&ups_status, &battery_charger_status);
+
+        /* windows ignores the shutdown flag, but acts on an empty battery */
+        let charge = if present_status.shutdown_imminent {
+            Some(0.0)
+        } else {
+            self.get_number("battery.charge")?
+        };
+
+        if let Some(value) = charge {
             self.pending
                 .push_back((REPORT_ID_REMAININGCAPACITY, percent_report(value)));
         }
@@ -303,12 +318,6 @@ impl NutState {
                 .push_back((REPORT_ID_RUNTIMETOEMPTY, runtime_report(value)));
         }
 
-        let ups_status = self.get_str("ups.status")?.or(Some("".into())).unwrap();
-        let battery_charger_status = self
-            .get_str("battery.charger.status")?
-            .or(Some("".into()))
-            .unwrap();
-
         /* no status yet says nothing about line power, so keep what we had */
         if matches!(ups_status.trim(), "" | "WAIT") {
             debug!("No ups status available");
@@ -317,7 +326,6 @@ impl NutState {
             return Ok(());
         }
 
-        let present_status = PresentStatus::from_status(&ups_status, &battery_charger_status);
         debug!("Present status: {:?}", present_status);
         self.status = present_status;
 
@@ -346,13 +354,16 @@ impl PresentStatus {
     fn from_status(ups_status: &str, battery_charger_status: &str) -> PresentStatus {
         let fields = ups_status.split(' ');
         let values = HashSet::<&str>::from_iter(fields);
+        let forced_shutdown = values.contains("FSD");
 
         PresentStatus {
-            charging: values.contains("CHRG") || battery_charger_status == "charging",
-            discharging: values.contains("OB")
+            charging: !forced_shutdown
+                && (values.contains("CHRG") || battery_charger_status == "charging"),
+            discharging: forced_shutdown
+                || values.contains("OB")
                 || values.contains("DISCHRG")
                 || battery_charger_status == "discharging",
-            ac_present: values.contains("OL"),
+            ac_present: !forced_shutdown && values.contains("OL"),
             overload: values.contains("OVER"),
             fully_charged: values.contains("HB"),
             below_remaining_capacity_limit: values.contains("LB"),
@@ -361,6 +372,7 @@ impl PresentStatus {
                 || ups_status == "",
             battery_present: !values.contains("BYPASS"),
             need_replacement: values.contains("RB"),
+            shutdown_imminent: forced_shutdown,
             ..Default::default()
         }
     }
@@ -597,5 +609,21 @@ mod tests {
     #[test]
     fn print_report() {
         println!("{:x?}", UPS_REPORT_DESCRIPTOR);
+    }
+
+    #[test]
+    fn forced_shutdown_is_reported_as_on_battery() {
+        for ups_status in ["FSD OB LB", "FSD OL CHRG"] {
+            assert_eq!(
+                PresentStatus::from_status(ups_status, "charging"),
+                PresentStatus {
+                    discharging: true,
+                    battery_present: true,
+                    shutdown_imminent: true,
+                    below_remaining_capacity_limit: ups_status.contains("LB"),
+                    ..Default::default()
+                }
+            );
+        }
     }
 }
