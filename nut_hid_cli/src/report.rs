@@ -1,6 +1,6 @@
 use std::process::Command;
 
-use nut_hid_device::constants::COMMIT;
+use nut_hid_device::constants::{COMMIT, VERSION};
 use rups::blocking::Connection;
 use rups::{ClientError, ConfigBuilder};
 use windows::core::Result;
@@ -59,7 +59,7 @@ fn print_server(host: String, port: u16) -> std::result::Result<(), ClientError>
 }
 
 pub fn report() -> Result<()> {
-    println!("== nut_hid_cli {} ({COMMIT})", env!("CARGO_PKG_VERSION"));
+    println!("== nut_hid_cli {VERSION} ({COMMIT})");
     status::status()?;
 
     println!("\n== Windows battery settings");

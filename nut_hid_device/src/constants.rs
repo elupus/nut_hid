@@ -6,6 +6,9 @@ pub const NUT_HID_MANUFACTURER: &str = "MLC Microline Consulting AB";
 pub const NUT_HID_SERIALNUMBER: &str = "0";
 pub const NUT_HID_PRODUCT: &str = "NUT UPS";
 
+/// Version of the release, or "dev" for other builds
+pub const VERSION: &str = env!("NUT_HID_VERSION");
+
 /// Git commit this was built from
 pub const COMMIT: &str = env!("NUT_HID_COMMIT");
 

@@ -33,7 +33,7 @@ use clap::{Args, Parser, Subcommand};
 
 /// Simple program to greet a person
 #[derive(Parser)]
-#[command(version, about, long_about = None)]
+#[command(version = nut_hid_device::constants::VERSION, about, long_about = None)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,

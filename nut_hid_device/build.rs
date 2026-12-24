@@ -23,4 +23,8 @@ fn main() {
         .and_then(|output| String::from_utf8(output.stdout).ok())
         .unwrap_or("unknown".into());
     println!("cargo::rustc-env=NUT_HID_COMMIT={}", commit.trim());
+
+    println!("cargo::rerun-if-env-changed=NUT_HID_VERSION");
+    let version = std::env::var("NUT_HID_VERSION").unwrap_or("dev".into());
+    println!("cargo::rustc-env=NUT_HID_VERSION={version}");
 }
