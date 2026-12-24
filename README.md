@@ -55,13 +55,19 @@ src/                    # Driver source code
    nut_hid_cli create --backend nut --host <NUT_HOST> --port <NUT_PORT>
    ```
 
-4. **Remove the virtual device:**
+4. **Check that it works:**
+
+   ```bat
+   nut_hid_cli status
+   ```
+
+5. **Remove the virtual device:**
 
    ```bat
    nut_hid_cli delete
    ```
 
-5. **Remove the device and the driver:**
+6. **Remove the device and the driver:**
 
    ```bat
    nut_hid_cli uninstall

@@ -17,7 +17,7 @@ fn default_inf() -> io::Result<PathBuf> {
 }
 
 /// Published names (oem*.inf) of all installed versions of our driver
-fn installed_drivers() -> io::Result<Vec<PathBuf>> {
+pub fn installed_drivers() -> io::Result<Vec<PathBuf>> {
     let root = env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
     let hardware_id = HARDWARE_ID.to_lowercase();
 

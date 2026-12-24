@@ -6,6 +6,7 @@ use std::{ffi::c_void, thread::sleep, time::Duration};
 mod constants;
 mod install;
 mod properties;
+mod status;
 use constants::*;
 use properties::*;
 
@@ -73,6 +74,9 @@ enum Commands {
 
     /// Delete the created device and remove the driver
     Uninstall,
+
+    /// Show the driver, the device and what the UPS reports
+    Status,
 }
 
 struct HswDevice {
@@ -254,6 +258,7 @@ fn main() {
         }
         Commands::Delete => delete(),
         Commands::Install { inf } => install::install(inf),
+        Commands::Status => status::status(),
         Commands::Uninstall => delete().and_then(|_| install::uninstall()),
     };
 
