@@ -6,16 +6,16 @@ use log::{debug, warn};
 use wdk_sys::{
     _WDF_EXECUTION_LEVEL::WdfExecutionLevelInheritFromParent,
     _WDF_SYNCHRONIZATION_SCOPE::WdfSynchronizationScopeInheritFromParent, NT_SUCCESS, NTSTATUS,
-    ULONG, WDF_OBJECT_ATTRIBUTES, WDF_OBJECT_CONTEXT_TYPE_INFO, WDFDEVICE,
-    WDFOBJECT, WDFREQUEST, call_unsafe_wdf_function_binding,
+    ULONG, WDF_OBJECT_ATTRIBUTES, WDF_OBJECT_CONTEXT_TYPE_INFO, WDFDEVICE, WDFOBJECT, WDFREQUEST,
+    call_unsafe_wdf_function_binding,
 };
 use wdk_sys::{
     DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT32, DEVPROPKEY, DEVPROPTYPE, GUID, STATUS_BAD_DATA,
     STATUS_BUFFER_TOO_SMALL, STATUS_SUCCESS, STATUS_UNSUCCESSFUL, WDF_DEVICE_PROPERTY_DATA,
 };
 
-use std::mem::ManuallyDrop;
 use crate::backports::from_utf16le_lossy;
+use std::mem::ManuallyDrop;
 
 pub fn wdf_object_attributes_init() -> WDF_OBJECT_ATTRIBUTES {
     WDF_OBJECT_ATTRIBUTES {
@@ -159,7 +159,9 @@ impl WdfRequest {
 impl Drop for WdfRequest {
     fn drop(&mut self) {
         warn!("Request dropped without being completed");
-        unsafe { call_unsafe_wdf_function_binding!(WdfRequestComplete, self.0, STATUS_UNSUCCESSFUL) }
+        unsafe {
+            call_unsafe_wdf_function_binding!(WdfRequestComplete, self.0, STATUS_UNSUCCESSFUL)
+        }
     }
 }
 
