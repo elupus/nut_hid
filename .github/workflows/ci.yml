@@ -42,11 +42,22 @@ jobs:
           "NUT_HID_VERSION=$($Matches[1])" >> $env:GITHUB_ENV
           "STAMPINF_VERSION=$($Matches[2]).0" >> $env:GITHUB_ENV
       - run: cargo install cargo-wdk --version 0.2.0 --locked
-      - run: cargo wdk build --locked --profile release
+      - name: Create a self-signed certificate
+        run: |
+          $version = $env:NUT_HID_VERSION ? "v$env:NUT_HID_VERSION" : $env:GITHUB_SHA.Substring(0, 7)
+          $certificate = New-SelfSignedCertificate `
+            -Type CodeSigningCert `
+            -Subject "CN=nut_hid $version" `
+            -CertStoreLocation Cert:\CurrentUser\My `
+            -KeyExportPolicy NonExportable `
+            -NotAfter (Get-Date).AddYears(10)
+          "CERTIFICATE=$($certificate.Thumbprint)" >> $env:GITHUB_ENV
+      - run: cargo wdk build --locked --profile release --signtool-args "/sha1 $env:CERTIFICATE /fd SHA256 /t http://timestamp.digicert.com"
       - name: Collect package
         run: |
           New-Item -ItemType Directory package
           Copy-Item target/release/nut_hid_driver_package/*, target/release/nut_hid_cli.exe, LICENSE, README.md package
+          Export-Certificate -Cert Cert:\CurrentUser\My\$env:CERTIFICATE -FilePath package/nut_hid_cert.cer
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nut_hid-x64-test-signed

@@ -14,18 +14,23 @@ NUT HID is a Windows User-Mode Driver Framework (UMDF) HID driver and utilities 
 
 ## Installation
 
-1. **Trust the test certificate:**
+1. **Trust the certificate:**
 
-   Releases are signed with a test certificate, which is different for every release. Unpack the
+   Releases are signed with a self-signed certificate, which is different for every release. Unpack the
    release, then in an administrator command prompt in that folder:
 
    ```bat
-   certutil -addstore Root WDRLocalTestCert.cer
-   certutil -addstore TrustedPublisher WDRLocalTestCert.cer
+   certutil -addstore Root nut_hid_cert.cer
+   certutil -addstore TrustedPublisher nut_hid_cert.cer
    ```
 
-   This computer then trusts everything signed with that certificate. To undo it, run
-   `certutil -delstore` with the same store names and the certificate's serial number.
+   This computer then trusts everything signed with that certificate. To undo it, use the version
+   you installed:
+
+   ```bat
+   certutil -delstore Root "nut_hid v1.2.3"
+   certutil -delstore TrustedPublisher "nut_hid v1.2.3"
+   ```
 
 2. **Install the driver:**
 
