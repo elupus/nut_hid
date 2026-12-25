@@ -13,8 +13,9 @@ use windows::Win32::Devices::HumanInterfaceDevice::{GUID_DEVINTERFACE_HID, HidD_
 use windows::Win32::Devices::Properties::{
     DEVPKEY_Device_DriverInfPath, DEVPKEY_Device_DriverVersion, DEVPROPTYPE,
 };
-use windows::Win32::Foundation::{DEVPROPKEY, HANDLE, MAX_PATH};
-use windows::core::{HSTRING, Result};
+use windows::Win32::Foundation::{DEVPROPKEY, GENERIC_READ, HANDLE, MAX_PATH};
+use windows::Win32::System::Power::GUID_DEVICE_BATTERY;
+use windows::core::{GUID, HSTRING, Result};
 
 use crate::battery;
 use crate::constants::*;
@@ -34,7 +35,7 @@ const STATUS_SHUTDOWN_IMMINENT: u16 = 1 << 0x0B;
 const STATUS_COMMUNICATION_LOST: u16 = 1 << 0x0C;
 const STATUS_OVERLOAD: u16 = 1 << 0x0D;
 
-fn from_wide(value: &[u16]) -> String {
+pub fn from_wide(value: &[u16]) -> String {
     let len = value.iter().position(|c| *c == 0).unwrap_or(value.len());
     String::from_utf16_lossy(&value[..len])
 }
@@ -122,7 +123,8 @@ impl DevNode {
         }
     }
 
-    fn open_hid(&self) -> Option<File> {
+    /// Open an interface of the device windows creates for our reports
+    fn open_child(&self, interface: &GUID, access: u32) -> Option<File> {
         let mut child = 0;
         let mut id = [0u16; MAX_PATH as usize];
         let mut paths = [0u16; 1024];
@@ -130,7 +132,7 @@ impl DevNode {
             if CM_Get_Child(&mut child, self.instance, 0) != CR_SUCCESS
                 || CM_Get_Device_IDW(child, &mut id, 0) != CR_SUCCESS
                 || CM_Get_Device_Interface_ListW(
-                    &GUID_DEVINTERFACE_HID,
+                    interface,
                     &HSTRING::from(from_wide(&id)),
                     &mut paths,
                     CM_GET_DEVICE_INTERFACE_LIST_PRESENT,
@@ -141,7 +143,7 @@ impl DevNode {
         }
 
         OpenOptions::new()
-            .access_mode(0)
+            .access_mode(access)
             .share_mode(3)
             .open(from_wide(&paths))
             .ok()
@@ -287,9 +289,12 @@ pub fn status() -> Result<()> {
     print_settings(&device);
 
     if state == RUNNING {
-        match device.open_hid() {
+        match device.open_child(&GUID_DEVINTERFACE_HID, 0) {
             Some(hid) => print_ups(&hid),
             None => print_field("UPS", "unknown, can't open the device"),
+        }
+        if let Some(file) = device.open_child(&GUID_DEVICE_BATTERY, GENERIC_READ.0) {
+            battery::print_details(file);
         }
     }
     battery::warn_if_not_shutting_down();
