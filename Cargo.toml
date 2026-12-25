@@ -5,7 +5,6 @@ members = [ "nut_hid_cli","nut_hid_device", "nut_hid_driver"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-authors = ["Joakim Plate"]
 
 # Windows restarts the driver when its host process stops
 [profile.dev]
