@@ -60,7 +60,7 @@ jobs:
           Export-Certificate -Cert Cert:\CurrentUser\My\$env:CERTIFICATE -FilePath package/nut_hid_cert.cer
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: nut_hid-x64-test-signed
+          name: nut_hid-x64
           path: package
           if-no-files-found: error
 
@@ -73,13 +73,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: nut_hid-x64-test-signed
+          name: nut_hid-x64
           path: package
       - name: Add package to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          file="nut_hid-$GITHUB_REF_NAME-x64-test-signed.zip"
+          file="nut_hid-$GITHUB_REF_NAME-x64.zip"
           zip -rj "$file" package
           gh release upload "$GITHUB_REF_NAME" "$file"
