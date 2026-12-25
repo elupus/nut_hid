@@ -43,12 +43,15 @@ pub fn new_dummy_device() -> DummyDevice {
         battery_present: true,
         ..Default::default()
     });
-    device
-        .reports
-        .insert(REPORT_ID_REMAININGCAPACITY, percent_report(90.0));
-    device
-        .reports
-        .insert(REPORT_ID_RUNTIMETOEMPTY, runtime_report(121.0));
+    device.reports.extend([
+        (REPORT_ID_REMAININGCAPACITY, percent_report(90.0)),
+        (REPORT_ID_RUNTIMETOEMPTY, runtime_report(121.0)),
+        (REPORT_ID_REMNCAPACITYLIMIT, percent_report(20.0)),
+        (REPORT_ID_WARNINGCAPACITYLIMIT, percent_report(50.0)),
+        (REPORT_ID_MANUFACTUREDATE, date_report(2024, 2, 29)),
+        (REPORT_ID_VOLTAGE, voltage_report(24.0)),
+    ]);
+    device.set_string(STRING_ID_CHEMISTRY, "PbAc");
 
     DummyDevice {
         device: RwLock::new(device),

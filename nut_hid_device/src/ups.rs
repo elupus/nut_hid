@@ -11,19 +11,23 @@ use hid_descriptor::hid_types::id::{
 };
 use hid_descriptor::*;
 
+use super::DeviceData;
 use super::constants::*;
-use super::{DeviceData, Names};
 
 pub const STRING_ID_MANUFACTURER: u8 = 0x01;
 pub const STRING_ID_PRODUCT: u8 = 0x02;
 pub const STRING_ID_SERIAL: u8 = 0x03;
+pub const STRING_ID_CHEMISTRY: u8 = 0x04;
 pub const REPORT_ID_IDENTIFICAITON: u8 = 0x01; // FEATURE ONLY
 pub const REPORT_ID_PRESENTSTATUS: u8 = 0x07; // INPUT OR FEATURE(required by Windows)
 pub const REPORT_ID_MANUFACTUREDATE: u8 = 0x09;
+pub const REPORT_ID_VOLTAGE: u8 = 0x0A;
+pub const REPORT_ID_CHEMISTRY: u8 = 0x0B;
 pub const REPORT_ID_REMAININGCAPACITY: u8 = 0x0C; // 12 INPUT OR FEATURE(required by Windows)
 pub const REPORT_ID_RUNTIMETOEMPTY: u8 = 0x0D;
 pub const REPORT_ID_FULLCHRGECAPACITY: u8 = 0x0E; // 14 FEATURE ONLY. Last Full Charge Capacity 
 pub const REPORT_ID_REMNCAPACITYLIMIT: u8 = 0x11;
+pub const REPORT_ID_WARNINGCAPACITYLIMIT: u8 = 0x12;
 pub const REPORT_ID_CAPACITYMODE: u8 = 0x16;
 pub const REPORT_ID_DESIGNCAPACITY: u8 = 0x17;
 
@@ -87,6 +91,19 @@ pub fn runtime_report(seconds: f64) -> Vec<u8> {
     seconds.to_le_bytes().into()
 }
 
+pub fn voltage_report(volts: f64) -> Vec<u8> {
+    let centivolts = (volts * 100.0).round().clamp(0.0, u16::MAX as f64) as u16;
+    centivolts.to_le_bytes().into()
+}
+
+pub fn date_report(year: u16, month: u16, day: u16) -> Vec<u8> {
+    let date = (year - 1980) * 512 + month * 32 + day;
+    date.to_le_bytes().into()
+}
+
+/// The unit of voltage is 10⁻⁷ V
+const CENTIVOLT_EXPONENT: i32 = 5;
+
 const FIXED: IoFlags = IoFlags::constant().variable().no_preferred_state();
 const READ_ONLY: IoFlags = FIXED.volatile();
 const WRITABLE: IoFlags = IoFlags::data().variable().no_preferred_state().volatile();
@@ -129,19 +146,37 @@ fn battery() -> Vec<DescriptorBytes> {
     ];
     items.extend(input_and_feature(Battery::RemainingCapacity, READ_ONLY));
     items.extend([
+        report_id(REPORT_ID_CHEMISTRY),
+        usage(Battery::IDeviceChemistry),
+        string_index(STRING_ID_CHEMISTRY.into()),
+        feature(FIXED),
         report_id(REPORT_ID_REMNCAPACITYLIMIT),
-        usage(Battery::RemainingCapacityLimit),
-        feature(READ_ONLY),
+    ]);
+    items.extend(input_and_feature(
+        Battery::RemainingCapacityLimit,
+        READ_ONLY,
+    ));
+    items.extend([report_id(REPORT_ID_WARNINGCAPACITYLIMIT)]);
+    items.extend(input_and_feature(Battery::WarningCapacityLimit, READ_ONLY));
+    items.extend([
         report_size(16),
         logical_maximum(0xFFFF),
         report_id(REPORT_ID_MANUFACTUREDATE),
-        usage(Battery::ManufacturerDate),
-        feature(READ_ONLY),
+    ]);
+    items.extend(input_and_feature(Battery::ManufacturerDate, READ_ONLY));
+    items.extend([
         report_id(REPORT_ID_RUNTIMETOEMPTY),
         unit(KnownUnit::Seconds),
     ]);
     items.extend(input_and_feature(Battery::RunTimeToEmpty, READ_ONLY));
-    items.extend([unit(KnownUnit::None)]);
+    items.extend([
+        usage_page(Page::Power),
+        report_id(REPORT_ID_VOLTAGE),
+        unit(KnownUnit::Voltage),
+        unit_exponent(CENTIVOLT_EXPONENT),
+    ]);
+    items.extend(input_and_feature(Power::Voltage, READ_ONLY));
+    items.extend([unit(KnownUnit::None), unit_exponent(0)]);
     items
 }
 
@@ -212,37 +247,14 @@ fn report_descriptor() -> Vec<DescriptorBytes> {
 }
 
 impl DeviceData {
-    /// Set the names that are known, returns true if any of them changed
-    pub fn set_names(&mut self, names: &Names) -> bool {
-        let mut changed = false;
-        for (id, current, name) in [
-            (
-                STRING_ID_MANUFACTURER,
-                &mut self.manufacturer,
-                &names.manufacturer,
-            ),
-            (STRING_ID_PRODUCT, &mut self.product, &names.product),
-            (
-                STRING_ID_SERIAL,
-                &mut self.serial_number,
-                &names.serial_number,
-            ),
-        ] {
-            if !name.is_empty() && name != current {
-                self.strings.insert(id, name.clone());
-                *current = name.clone();
-                changed = true;
-            }
+    pub fn set_string(&mut self, id: u8, value: &str) {
+        match id {
+            STRING_ID_MANUFACTURER => self.manufacturer = value.into(),
+            STRING_ID_PRODUCT => self.product = value.into(),
+            STRING_ID_SERIAL => self.serial_number = value.into(),
+            _ => (),
         }
-        changed
-    }
-
-    pub fn names(&self) -> Names {
-        Names {
-            manufacturer: self.manufacturer.clone(),
-            product: self.product.clone(),
-            serial_number: self.serial_number.clone(),
-        }
+        self.strings.insert(id, value.into());
     }
 }
 
@@ -259,6 +271,7 @@ pub fn new_device_data(status: PresentStatus) -> DeviceData {
             (REPORT_ID_IDENTIFICAITON, struct_to_vec(identification)),
             (REPORT_ID_PRESENTSTATUS, struct_to_vec(status)),
             (REPORT_ID_CAPACITYMODE, vec![2]), /* Percentage */
+            (REPORT_ID_CHEMISTRY, vec![STRING_ID_CHEMISTRY]),
             (REPORT_ID_DESIGNCAPACITY, percent_report(100.0)),
             (REPORT_ID_FULLCHRGECAPACITY, percent_report(100.0)),
         ]),
@@ -353,12 +366,25 @@ mod tests {
             [81, a3]
             [09, 66]
             [b1, a3]
+            [85, 0b]
+            [09, 89]
+            [79, 04]
+            [b1, 23]
             [85, 11]
             [09, 29]
+            [81, a3]
+            [09, 29]
+            [b1, a3]
+            [85, 12]
+            [09, 8c]
+            [81, a3]
+            [09, 8c]
             [b1, a3]
             [75, 10]
             [27, ff, ff, 00, 00]
             [85, 09]
+            [09, 85]
+            [81, a3]
             [09, 85]
             [b1, a3]
             [85, 0d]
@@ -367,7 +393,16 @@ mod tests {
             [81, a3]
             [09, 68]
             [b1, a3]
+            [05, 84]
+            [85, 0a]
+            [67, 21, d1, f0, 00]
+            [55, 05]
+            [09, 30]
+            [81, a3]
+            [09, 30]
+            [b1, a3]
             [65, 00]
+            [55, 00]
             [05, 84]
             [09, 02]
             [a1, 02]

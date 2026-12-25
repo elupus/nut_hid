@@ -44,8 +44,8 @@ impl Worker {
                     Ok(()) => request.complete(STATUS_SUCCESS),
                     Err(e) => request.complete(e),
                 }
-                if let Some(names) = device.take_changed_names() {
-                    save_names(wdf_device.get(), &names);
+                if let Some(state) = device.take_changed_state() {
+                    save_state(wdf_device.get(), &state);
                 }
             }
             debug!("Worker thread closing");
@@ -220,36 +220,23 @@ fn get_device_config(device: WDFDEVICE) -> Result<DeviceConfig, StartError> {
         port,
         backend,
         login,
-        names: Names {
-            manufacturer: get_name(device, constants::DEVPROP_NUTHID_KEY_MANUFACTURER),
-            product: get_name(device, constants::DEVPROP_NUTHID_KEY_PRODUCT),
-            serial_number: get_name(device, constants::DEVPROP_NUTHID_KEY_SERIAL_NUMBER),
-        },
+        saved_state: wdf_device_query_property_string(
+            device,
+            constants::DEVPROP_NUTHID_GUID,
+            constants::DEVPROP_NUTHID_KEY_SAVED_STATE,
+        )
+        .unwrap_or_default(),
     })
 }
 
-fn get_name(device: WDFDEVICE, key: u32) -> String {
-    wdf_device_query_property_string(device, constants::DEVPROP_NUTHID_GUID, key)
-        .unwrap_or_default()
-}
-
-fn save_names(device: WDFDEVICE, names: &Names) {
-    for (key, name) in [
-        (
-            constants::DEVPROP_NUTHID_KEY_MANUFACTURER,
-            &names.manufacturer,
-        ),
-        (constants::DEVPROP_NUTHID_KEY_PRODUCT, &names.product),
-        (
-            constants::DEVPROP_NUTHID_KEY_SERIAL_NUMBER,
-            &names.serial_number,
-        ),
-    ] {
-        if let Err(status) =
-            wdf_device_assign_property_string(device, constants::DEVPROP_NUTHID_GUID, key, name)
-        {
-            warn!("Failed to save the names: {status:#x}");
-        }
+fn save_state(device: WDFDEVICE, state: &str) {
+    if let Err(status) = wdf_device_assign_property_string(
+        device,
+        constants::DEVPROP_NUTHID_GUID,
+        constants::DEVPROP_NUTHID_KEY_SAVED_STATE,
+        state,
+    ) {
+        warn!("Failed to save the state: {status:#x}");
     }
 }
 

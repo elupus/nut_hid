@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::thread;
@@ -27,6 +27,24 @@ const LOW_CHARGE_CONFIRM_TIME: Duration = Duration::from_secs(40);
 /// same as DEADTIME + HOSTSYNC of a secondary nut client
 const LOST_CONTACT_TIME: Duration = Duration::from_secs(30);
 
+/// Windows only reads these when the device starts, which can be before the
+/// network is up, so the last known values are saved
+const DETAILS: [&str; 11] = [
+    "ups.mfr",
+    "ups.model",
+    "ups.serial",
+    "device.mfr",
+    "device.model",
+    "device.serial",
+    "battery.type",
+    "battery.voltage.nominal",
+    "battery.mfr.date",
+    "battery.charge.low",
+    "battery.charge.warning",
+];
+
+type Details = BTreeMap<String, String>;
+
 pub struct NutState {
     pending: VecDeque<(u8, Vec<u8>)>,
     connection: Option<Connection>,
@@ -46,7 +64,8 @@ pub struct NutDevice {
     device_config: DeviceConfig,
     state: Mutex<NutState>,
     power_changed: AtomicBool,
-    names_changed: AtomicBool,
+    details: Mutex<Details>,
+    saved_state: Mutex<String>,
 }
 
 fn connect(config: &DeviceConfig) -> Result<(Connection, String), ClientError> {
@@ -76,6 +95,99 @@ fn connect(config: &DeviceConfig) -> Result<(Connection, String), ClientError> {
 
 fn parse_number(value: &str) -> Option<f64> {
     value.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+fn details_to_state(details: &Details) -> String {
+    let lines: Vec<_> = details
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect();
+    lines.join("\n")
+}
+
+fn details_from_state(state: &str) -> Details {
+    state
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.into(), value.into()))
+        .collect()
+}
+
+/// Returns the reports that have changed
+fn set_details(data: &mut DeviceData, details: &Details) -> Vec<(u8, Vec<u8>)> {
+    let text = |name: &str| details.get(name).map(String::as_str);
+    let percent = |name| text(name).and_then(parse_number).map(percent_report);
+
+    for (id, value) in [
+        (
+            STRING_ID_MANUFACTURER,
+            text("ups.mfr").or(text("device.mfr")),
+        ),
+        (
+            STRING_ID_PRODUCT,
+            text("ups.model").or(text("device.model")),
+        ),
+        (
+            STRING_ID_SERIAL,
+            text("ups.serial").or(text("device.serial")),
+        ),
+        (
+            STRING_ID_CHEMISTRY,
+            text("battery.type").map(windows_chemistry),
+        ),
+    ] {
+        if let Some(value) = value {
+            /* the longest text windows accepts */
+            let value: String = value.chars().take(126).collect();
+            data.set_string(id, &value);
+        }
+    }
+
+    let mut changed = Vec::new();
+    for (id, report) in [
+        (REPORT_ID_REMNCAPACITYLIMIT, percent("battery.charge.low")),
+        (
+            REPORT_ID_WARNINGCAPACITYLIMIT,
+            percent("battery.charge.warning"),
+        ),
+        (
+            REPORT_ID_MANUFACTUREDATE,
+            text("battery.mfr.date").and_then(parse_date),
+        ),
+    ] {
+        if let Some(report) = report
+            && data.reports.get(&id) != Some(&report)
+        {
+            data.reports.insert(id, report.clone());
+            changed.push((id, report));
+        }
+    }
+    changed
+}
+
+/// Most nut drivers use year/month/day, the order of the others isn't known
+fn parse_date(value: &str) -> Option<Vec<u8>> {
+    let mut parts = value.trim().split(['/', '-']);
+    let mut next = || parts.next()?.parse::<u16>().ok();
+    let (year, month, day) = (next()?, next()?, next()?);
+
+    let valid = (1980..=2107).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && parts.next().is_none();
+    valid.then(|| date_report(year, month, day))
+}
+
+/// Windows has its own four character names for the common types
+fn windows_chemistry(battery_type: &str) -> &str {
+    let lower = battery_type.to_lowercase();
+    if lower.starts_with("pb") || lower.contains("lead") {
+        "PbAc"
+    } else if lower.starts_with("li") {
+        "LION"
+    } else {
+        battery_type
+    }
 }
 
 fn without_forced_shutdown(ups_status: &str) -> String {
@@ -168,16 +280,16 @@ impl NutState {
         };
     }
 
-    /// A text to show for the UPS, windows accepts at most 126 characters
-    fn get_name(&mut self, variables: [&str; 2]) -> Result<String, ClientError> {
-        for variable in variables {
+    fn get_details(&mut self) -> Result<Details, ClientError> {
+        let mut details = Details::new();
+        for variable in DETAILS {
             if let Some(value) = self.get_str(variable)?
                 && !value.trim().is_empty()
             {
-                return Ok(value.trim().chars().take(126).collect());
+                details.insert(variable.into(), value.trim().into());
             }
         }
-        Ok("".into())
+        Ok(details)
     }
 
     /// Makes the primary wait for us, monitoring works without it
@@ -275,14 +387,14 @@ impl NutState {
                 .push_back((REPORT_ID_REMAININGCAPACITY, percent_report(value)));
         }
 
-        if let Some(value) = self.get_number("battery.charge.low")? {
-            self.pending
-                .push_back((REPORT_ID_REMNCAPACITYLIMIT, percent_report(value)));
-        }
-
         if let Some(value) = self.get_number("battery.runtime")? {
             self.pending
                 .push_back((REPORT_ID_RUNTIMETOEMPTY, runtime_report(value)));
+        }
+
+        if let Some(value) = self.get_number("battery.voltage")? {
+            self.pending
+                .push_back((REPORT_ID_VOLTAGE, voltage_report(value)));
         }
 
         /* no status yet says nothing about line power, so keep what we had */
@@ -366,31 +478,33 @@ impl NutDevice {
         let (connection, name) = connect(&self.device_config)?;
         state.connection = Some(connection);
         state.name = name;
-        self.update_names(state)
-    }
-
-    fn update_names(&self, state: &mut NutState) -> Result<(), ClientError> {
-        let names = Names {
-            manufacturer: state.get_name(["ups.mfr", "device.mfr"])?,
-            product: state.get_name(["ups.model", "device.model"])?,
-            serial_number: state.get_name(["ups.serial", "device.serial"])?,
-        };
-        if self.device.write().unwrap().set_names(&names) {
-            self.names_changed.store(true, Ordering::Relaxed);
-        }
+        let details = state.get_details()?;
+        let changed = set_details(&mut self.device.write().unwrap(), &details);
+        state.pending.extend(changed);
+        *self.details.lock().unwrap() = details;
         Ok(())
     }
 
-    /// Get the names before windows asks for them
-    fn load_names(&self) {
+    /// Get the details before windows asks for them
+    fn load_details(&self) {
         let mut state = self.state.lock().unwrap();
         if let Err(err) = self.connect(&mut state) {
-            warn!("Can't get the names, using the last known: {err}");
+            warn!("Can't get the details, using the last known: {err}");
         }
         if let Some(connection) = state.connection.take()
             && let Err(err) = connection.close()
         {
             warn!("Failed to close connection: {}", err);
+        }
+    }
+
+    /// Windows keeps showing the voltage from the start, so the current one would mislead
+    fn set_nominal_voltage(&self) {
+        let details = self.details.lock().unwrap();
+        let nominal = details.get("battery.voltage.nominal");
+        if let Some(value) = nominal.and_then(|value| parse_number(value)) {
+            let reports = &mut self.device.write().unwrap().reports;
+            reports.insert(REPORT_ID_VOLTAGE, voltage_report(value));
         }
     }
 
@@ -411,10 +525,14 @@ impl Device for NutDevice {
         self.power_changed.store(true, Ordering::Relaxed);
     }
 
-    fn take_changed_names(&self) -> Option<Names> {
-        self.names_changed
-            .swap(false, Ordering::Relaxed)
-            .then(|| self.device.read().unwrap().names())
+    fn take_changed_state(&self) -> Option<String> {
+        let state = details_to_state(&self.details.lock().unwrap());
+        let mut saved_state = self.saved_state.lock().unwrap();
+        if *saved_state == state {
+            return None;
+        }
+        *saved_state = state.clone();
+        Some(state)
     }
 
     fn read(&self) -> Option<(u8, Vec<u8>)> {
@@ -467,16 +585,21 @@ pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
     info!("Creating NUT backend");
 
     let mut data = ups::new_device_data(PresentStatus::unknown());
-    data.set_names(&device_config.names);
+
+    let saved_state = device_config.saved_state.clone();
+    let details = details_from_state(&saved_state);
+    set_details(&mut data, &details);
 
     let device = NutDevice {
         device: RwLock::new(data),
         device_config: device_config,
         state: NutState::new().into(),
         power_changed: false.into(),
-        names_changed: false.into(),
+        details: details.into(),
+        saved_state: saved_state.into(),
     };
-    device.load_names();
+    device.load_details();
+    device.set_nominal_voltage();
     device
 }
 
@@ -539,6 +662,44 @@ mod tests {
         assert!(status.discharging);
         assert!(!status.ac_present);
         assert!(status.below_remaining_capacity_limit);
+    }
+
+    #[test]
+    fn details_survive_a_restart() {
+        let details = Details::from([
+            ("battery.type".into(), "PbAcid".into()),
+            ("ups.model".into(), "Model = 1500".into()),
+        ]);
+        let saved = details_from_state(&details_to_state(&details));
+        assert_eq!(saved, details);
+
+        let mut data = new_device_data(PresentStatus::unknown());
+        set_details(&mut data, &saved);
+        assert_eq!(data.product, "Model = 1500");
+        assert_eq!(data.strings[&STRING_ID_CHEMISTRY], "PbAc");
+        assert_eq!(data.manufacturer, NUT_HID_MANUFACTURER);
+    }
+
+    #[test]
+    fn dates_to_reports() {
+        assert_eq!(parse_date("2019/05/13"), Some(vec![0xAD, 0x4E]));
+        assert_eq!(parse_date("2019-05-13"), Some(vec![0xAD, 0x4E]));
+        for value in ["05/13/19", "2019/13/05", "2019/05", "not set", ""] {
+            assert_eq!(parse_date(value), None);
+        }
+    }
+
+    #[test]
+    fn battery_types_known_to_windows() {
+        for (value, expected) in [
+            ("PbAc", "PbAc"),
+            ("PbAcid", "PbAc"),
+            ("Lead Acid", "PbAc"),
+            ("Li-ion", "LION"),
+            ("NiMH", "NiMH"),
+        ] {
+            assert_eq!(windows_chemistry(value), expected);
+        }
     }
 
     #[test]

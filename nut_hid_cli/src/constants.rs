@@ -13,10 +13,8 @@ pub const DEVPROP_NUTHID_KEY_HOST: u32 = 2;
 pub const DEVPROP_NUTHID_KEY_PORT: u32 = 3;
 pub const DEVPROP_NUTHID_KEY_BACKEND: u32 = 4;
 pub const DEVPROP_NUTHID_KEY_USERNAME: u32 = 5;
-/// Names of the device, saved by the driver
-pub const DEVPROP_NUTHID_KEY_MANUFACTURER: u32 = 6;
-pub const DEVPROP_NUTHID_KEY_PRODUCT: u32 = 7;
-pub const DEVPROP_NUTHID_KEY_SERIAL_NUMBER: u32 = 8;
+/// Saved by the driver, for the next time it starts
+pub const DEVPROP_NUTHID_KEY_SAVED_STATE: u32 = 6;
 
 pub const ENUMERATOR_NAME: PCWSTR = w!("NutHidEnumerator");
 pub const HARDWARE_ID: &str = "root\\NutHidDevice";

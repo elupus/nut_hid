@@ -28,22 +28,14 @@ pub struct Login {
     pub password: String,
 }
 
-/// What the device calls itself, empty if not known
-#[derive(Clone, Default)]
-pub struct Names {
-    pub manufacturer: String,
-    pub product: String,
-    pub serial_number: String,
-}
-
 #[derive(Default)]
 pub struct DeviceConfig {
     pub host: String,
     pub port: u32,
     pub backend: String,
     pub login: Option<Login>,
-    /// Names from the last time, windows only asks for them at start
-    pub names: Names,
+    /// What [`Device::take_changed_state`] returned the last time
+    pub saved_state: String,
 }
 
 pub trait Device: Send + Sync {
@@ -53,8 +45,8 @@ pub trait Device: Send + Sync {
     /// Called when the device powers down or up, like for sleep
     fn power_changed(&self) {}
 
-    /// The names to use the next time the device starts, if they have changed
-    fn take_changed_names(&self) -> Option<Names> {
+    /// What to keep for the next time the device starts, if it has changed
+    fn take_changed_state(&self) -> Option<String> {
         None
     }
 }
