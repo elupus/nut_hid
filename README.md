@@ -12,40 +12,12 @@ NUT HID is a Windows User-Mode Driver Framework (UMDF) HID driver and utilities 
 - CLI utility for creating and managing virtual HID devices
 - Device property configuration via CLI and INF
 
-## Project Structure
-
-```
-nut_hid/                # Main driver crate (UMDF HID driver)
-nut_hid_device/         # Device backend implementations (NUT, dummy, mini)
-nut_hid_cli/            # CLI utility for device creation and property management
-scripts/                # Deployment and installation scripts
-src/                    # Driver source code
-```
-
-## Building
-
-1. **Prerequisites:**
-   - Rust stable toolchain (1.91 or later)
-   - Windows Driver Kit (WDK)
-   - [windows-drivers-rs](https://github.com/microsoft/windows-drivers-rs) dependencies
-   - [cargo-wdk](https://crates.io/crates/cargo-wdk): `cargo install cargo-wdk --locked`
-
-2. **Build the driver and CLI:**
-
-
-   Ensure you have activated a WDK build shell, then from the repository root:
-   ```bat
-   cargo wdk build
-   ```
-
-   The signed driver package is written to `target\debug\nut_hid_driver_package`.
-
 ## Installation
 
 1. **Trust the test certificate:**
 
    Releases are signed with a test certificate, which is different for every release. Unpack the
-   release, then from an administrator prompt in that folder:
+   release, then in an administrator command prompt in that folder:
 
    ```bat
    certutil -addstore Root WDRLocalTestCert.cer
@@ -98,14 +70,9 @@ src/                    # Driver source code
    nut_hid_cli uninstall
    ```
 
-## Usage
+## Contributing
 
-- The CLI utility (`nut_hid_cli`) can be used to create a virtual HID device with configurable properties.
-- The driver will communicate with the specified backend (e.g., a NUT server) and expose UPS information to Windows as a HID device.
-
-## Configuration
-
-- Device properties such as backend, host, and port can be set via CLI arguments
+See [CONTRIBUTING.md](https://github.com/elupus/nut_hid/blob/main/CONTRIBUTING.md) for how to build it.
 
 ## License
 
