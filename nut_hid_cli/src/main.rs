@@ -15,6 +15,8 @@ use constants::*;
 use properties::*;
 
 use windows::Win32::Devices::Enumeration::Pnp::SwDeviceClose;
+use windows::Win32::Devices::Properties::DEVPKEY_Device_LocationInfo;
+use windows::Win32::Foundation::DEVPROPKEY;
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_NOT_FOUND, S_OK};
 use windows::{
     Win32::Devices::Enumeration::Pnp::{
@@ -176,6 +178,14 @@ fn create(args: CreateArgs) -> windows::core::Result<()> {
         DEVPROP_NUTHID_KEY_USERNAME,
         args.username.as_deref().unwrap_or_default(),
     );
+
+    let location = if args.backend == "nut" {
+        format!("{}:{}", args.host, args.port)
+    } else {
+        args.backend.clone()
+    };
+    let DEVPROPKEY { fmtid, pid } = DEVPKEY_Device_LocationInfo;
+    properties.add_string(fmtid, pid, &location);
 
     if install::installed_drivers()?.is_empty() {
         return Err(windows::core::Error::new(
