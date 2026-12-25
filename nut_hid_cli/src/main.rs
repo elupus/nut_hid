@@ -179,6 +179,15 @@ fn create(args: CreateArgs) -> windows::core::Result<()> {
         args.username.as_deref().unwrap_or_default(),
     );
 
+    /* the names can be from another server */
+    for key in [
+        DEVPROP_NUTHID_KEY_MANUFACTURER,
+        DEVPROP_NUTHID_KEY_PRODUCT,
+        DEVPROP_NUTHID_KEY_SERIAL_NUMBER,
+    ] {
+        properties.add_string(DEVPROP_NUTHID_GUID, key, "");
+    }
+
     let location = if args.backend == "nut" {
         format!("{}:{}", args.host, args.port)
     } else {

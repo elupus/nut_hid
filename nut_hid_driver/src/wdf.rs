@@ -10,8 +10,9 @@ use wdk_sys::{
     call_unsafe_wdf_function_binding,
 };
 use wdk_sys::{
-    DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT32, DEVPROPKEY, DEVPROPTYPE, GUID, STATUS_BAD_DATA,
-    STATUS_BUFFER_TOO_SMALL, STATUS_SUCCESS, STATUS_UNSUCCESSFUL, WDF_DEVICE_PROPERTY_DATA,
+    DEVPROP_TYPE_STRING, DEVPROP_TYPE_UINT32, DEVPROPKEY, DEVPROPTYPE, GUID,
+    PLUGPLAY_PROPERTY_PERSISTENT, STATUS_BAD_DATA, STATUS_BUFFER_TOO_SMALL, STATUS_SUCCESS,
+    STATUS_UNSUCCESSFUL, WDF_DEVICE_PROPERTY_DATA,
 };
 
 use crate::backports::from_utf16le_lossy;
@@ -273,4 +274,48 @@ pub fn wdf_device_query_property_u32(
 
     let value: [u8; 4] = data.try_into().map_err(|_| STATUS_BAD_DATA)?;
     Ok(u32::from_ne_bytes(value))
+}
+
+/// Set a property that is kept after a restart
+pub fn wdf_device_assign_property_string(
+    device: WDFDEVICE,
+    fmtid: GUID,
+    pid: u32,
+    value: &str,
+) -> Result<(), NTSTATUS> {
+    let device_property_key = DEVPROPKEY { fmtid, pid };
+    let mut device_property_data = WDF_DEVICE_PROPERTY_DATA {
+        Size: size_of::<WDF_DEVICE_PROPERTY_DATA>() as ULONG,
+        PropertyKey: &device_property_key,
+        Lcid: 0, /*LOCALE_NEUTRAL*/
+        Flags: PLUGPLAY_PROPERTY_PERSISTENT,
+        ..Default::default()
+    };
+    let mut data: Vec<u16> = value.encode_utf16().chain([0]).collect();
+    let status = unsafe {
+        call_unsafe_wdf_function_binding!(
+            WdfDeviceAssignProperty,
+            device,
+            &mut device_property_data,
+            DEVPROP_TYPE_STRING,
+            size_of_val(data.as_slice()) as ULONG,
+            data.as_mut_ptr().cast(),
+        )
+    };
+    if !NT_SUCCESS(status) {
+        return Err(status);
+    }
+    Ok(())
+}
+
+/// A device for use on another thread, which must stop before the device is deleted
+pub struct WdfDevice(pub WDFDEVICE);
+
+// SAFETY: WDF allows calls from any thread
+unsafe impl Send for WdfDevice {}
+
+impl WdfDevice {
+    pub fn get(&self) -> WDFDEVICE {
+        self.0
+    }
 }

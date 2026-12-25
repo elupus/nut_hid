@@ -46,6 +46,7 @@ pub struct NutDevice {
     device_config: DeviceConfig,
     state: Mutex<NutState>,
     power_changed: AtomicBool,
+    names_changed: AtomicBool,
 }
 
 fn connect(config: &DeviceConfig) -> Result<(Connection, String), ClientError> {
@@ -165,6 +166,18 @@ impl NutState {
                 return Ok(Some(status.value()));
             }
         };
+    }
+
+    /// A text to show for the UPS, windows accepts at most 126 characters
+    fn get_name(&mut self, variables: [&str; 2]) -> Result<String, ClientError> {
+        for variable in variables {
+            if let Some(value) = self.get_str(variable)?
+                && !value.trim().is_empty()
+            {
+                return Ok(value.trim().chars().take(126).collect());
+            }
+        }
+        Ok("".into())
     }
 
     /// Makes the primary wait for us, monitoring works without it
@@ -349,6 +362,38 @@ impl PresentStatus {
 }
 
 impl NutDevice {
+    fn connect(&self, state: &mut NutState) -> Result<(), ClientError> {
+        let (connection, name) = connect(&self.device_config)?;
+        state.connection = Some(connection);
+        state.name = name;
+        self.update_names(state)
+    }
+
+    fn update_names(&self, state: &mut NutState) -> Result<(), ClientError> {
+        let names = Names {
+            manufacturer: state.get_name(["ups.mfr", "device.mfr"])?,
+            product: state.get_name(["ups.model", "device.model"])?,
+            serial_number: state.get_name(["ups.serial", "device.serial"])?,
+        };
+        if self.device.write().unwrap().set_names(&names) {
+            self.names_changed.store(true, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    /// Get the names before windows asks for them
+    fn load_names(&self) {
+        let mut state = self.state.lock().unwrap();
+        if let Err(err) = self.connect(&mut state) {
+            warn!("Can't get the names, using the last known: {err}");
+        }
+        if let Some(connection) = state.connection.take()
+            && let Err(err) = connection.close()
+        {
+            warn!("Failed to close connection: {}", err);
+        }
+    }
+
     fn reset_if_power_changed(&self, state: &mut NutState) {
         if self.power_changed.swap(false, Ordering::Relaxed) {
             debug!("Power changed, starting over");
@@ -366,6 +411,12 @@ impl Device for NutDevice {
         self.power_changed.store(true, Ordering::Relaxed);
     }
 
+    fn take_changed_names(&self) -> Option<Names> {
+        self.names_changed
+            .swap(false, Ordering::Relaxed)
+            .then(|| self.device.read().unwrap().names())
+    }
+
     fn read(&self) -> Option<(u8, Vec<u8>)> {
         /* get all pending */
         let mut state = self.state.lock().unwrap();
@@ -380,16 +431,12 @@ impl Device for NutDevice {
 
         let mut connected = false;
         if state.connection.is_none() {
-            let (connection, name) = match connect(&self.device_config) {
-                Err(err) => {
-                    error!("Failed to connect {:?}", err);
-                    state.push_lost_connection(&err.to_string());
-                    return state.pending.pop_front();
-                }
-                Ok((connection, name)) => (connection, name),
-            };
-            state.connection = Some(connection);
-            state.name = name;
+            if let Err(err) = self.connect(&mut state) {
+                error!("Failed to connect {:?}", err);
+                state.connection = None;
+                state.push_lost_connection(&err.to_string());
+                return state.pending.pop_front();
+            }
             connected = true;
         }
 
@@ -419,12 +466,18 @@ impl Device for NutDevice {
 pub fn new_nut_device(device_config: DeviceConfig) -> NutDevice {
     info!("Creating NUT backend");
 
-    NutDevice {
-        device: RwLock::new(ups::new_device_data(PresentStatus::unknown())),
+    let mut data = ups::new_device_data(PresentStatus::unknown());
+    data.set_names(&device_config.names);
+
+    let device = NutDevice {
+        device: RwLock::new(data),
         device_config: device_config,
         state: NutState::new().into(),
         power_changed: false.into(),
-    }
+        names_changed: false.into(),
+    };
+    device.load_names();
+    device
 }
 
 #[cfg(test)]

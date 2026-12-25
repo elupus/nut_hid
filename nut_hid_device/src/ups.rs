@@ -11,8 +11,8 @@ use hid_descriptor::hid_types::id::{
 };
 use hid_descriptor::*;
 
-use super::DeviceData;
 use super::constants::*;
+use super::{DeviceData, Names};
 
 pub const STRING_ID_MANUFACTURER: u8 = 0x01;
 pub const STRING_ID_PRODUCT: u8 = 0x02;
@@ -209,6 +209,41 @@ fn report_descriptor() -> Vec<DescriptorBytes> {
     items.extend(present_status());
     items.extend([end_collection(), end_collection()]);
     items
+}
+
+impl DeviceData {
+    /// Set the names that are known, returns true if any of them changed
+    pub fn set_names(&mut self, names: &Names) -> bool {
+        let mut changed = false;
+        for (id, current, name) in [
+            (
+                STRING_ID_MANUFACTURER,
+                &mut self.manufacturer,
+                &names.manufacturer,
+            ),
+            (STRING_ID_PRODUCT, &mut self.product, &names.product),
+            (
+                STRING_ID_SERIAL,
+                &mut self.serial_number,
+                &names.serial_number,
+            ),
+        ] {
+            if !name.is_empty() && name != current {
+                self.strings.insert(id, name.clone());
+                *current = name.clone();
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub fn names(&self) -> Names {
+        Names {
+            manufacturer: self.manufacturer.clone(),
+            product: self.product.clone(),
+            serial_number: self.serial_number.clone(),
+        }
+    }
 }
 
 /// What a UPS looks like to Windows, without the values that change
