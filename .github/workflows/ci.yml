@@ -46,7 +46,7 @@ jobs:
       - name: Collect package
         run: |
           New-Item -ItemType Directory package
-          Copy-Item target/release/nut_hid_driver_package/*, target/release/nut_hid_cli.exe, LICENSE package
+          Copy-Item target/release/nut_hid_driver_package/*, target/release/nut_hid_cli.exe, LICENSE, README.md package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nut_hid-x64-test-signed
