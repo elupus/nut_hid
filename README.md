@@ -16,16 +16,19 @@ NUT HID is a Windows User-Mode Driver Framework (UMDF) HID driver and utilities 
 
 1. **Trust the certificate:**
 
-   Releases are signed with a self-signed certificate, which is different for every release. Unpack the
-   release, then in an administrator command prompt in that folder:
+   Releases are signed with a self-signed certificate. GitHub
+   [creates a new one for every build](.github/workflows/ci.yml) and deletes its private key right
+   after signing, so nothing else can be signed with it later.
+
+   Unpack the release, then in an administrator command prompt in that folder:
 
    ```bat
    certutil -addstore Root nut_hid_cert.cer
    certutil -addstore TrustedPublisher nut_hid_cert.cer
    ```
 
-   This computer then trusts everything signed with that certificate. To undo it, use the version
-   you installed:
+   This computer then trusts that certificate, which was only used for this release. To undo it, use
+   the version you installed:
 
    ```bat
    certutil -delstore Root "nut_hid v1.2.3"
