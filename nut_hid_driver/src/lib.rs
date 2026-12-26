@@ -370,7 +370,7 @@ pub unsafe extern "system" fn driver_entry(
 ) -> NTSTATUS {
     logger::WdkLogger::init();
 
-    info!("Starting NUT HID Driver");
+    info!("Starting NUT HID Bridge driver");
 
     let mut driver_config = WDF_DRIVER_CONFIG {
         Size: core::mem::size_of::<WDF_DRIVER_CONFIG>() as ULONG,

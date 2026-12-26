@@ -1,6 +1,10 @@
-# NUT HID
+# NUT HID Bridge
 
-NUT HID is a Windows User-Mode Driver Framework (UMDF) HID driver and utilities for exposing [Network UPS Tools (NUT)](https://networkupstools.org/) devices as HID devices on Windows. This allows Windows to interact with UPS devices managed by NUT as if they were native HID UPS devices.
+Shows a UPS from a [Network UPS Tools (NUT)](https://networkupstools.org/) server as a battery in
+Windows, so Windows can shut down by itself when the power is out.
+
+It consists of a User-Mode Driver Framework (UMDF) driver, which looks like a UPS with a HID
+(USB) connection to Windows, and a command line tool to install and configure it.
 
 ## Features
 

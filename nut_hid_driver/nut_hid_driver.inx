@@ -1,5 +1,5 @@
 ;===================================================================
-; NUT HID UMDF Driver
+; NUT HID Bridge UMDF Driver
 ; Copyright (c) MLC Microline Consulting AB
 ;===================================================================
 
@@ -76,6 +76,6 @@ nut_hid_driver.dll
 ProviderString     ="MLC Microline Consulting AB"
 ManufacturerString ="MLC Microline Consulting AB"
 ClassName          ="NUT HID"
-Disk_Description   ="NUT HID Installation Disk"
-DeviceDesc         ="NUT HID Device"
+Disk_Description   ="NUT HID Bridge Installation Disk"
+DeviceDesc         ="NUT HID Bridge"
 WudfRdDisplayName  ="Windows Driver Foundation - User-mode Driver Framework Reflector"

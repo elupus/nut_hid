@@ -33,7 +33,7 @@ type CallbackData = Result<String, HRESULT>;
 
 use clap::{Args, Parser, Subcommand};
 
-/// Simple program to greet a person
+/// Shows a UPS from a NUT server as a battery in Windows
 #[derive(Parser)]
 #[command(version = nut_hid_device::constants::VERSION, about, long_about = None)]
 struct Cli {

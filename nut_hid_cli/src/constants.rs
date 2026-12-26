@@ -22,7 +22,7 @@ pub const HARDWARE_IDS: PCWSTR = w!("root\\NutHidDevice\0");
 pub const INSTANCE_ID: PCWSTR = w!("NutHidInstance");
 pub const TEMPORARY_INSTANCE_ID: PCWSTR = w!("SWD\\NutHidEnumerator\\NutHidInstance");
 pub const PERMANENT_INSTANCE_ID: PCWSTR = w!("ROOT\\NutHidDevice\\0000");
-pub const DEVICE_DESCRIPTION: PCWSTR = w!("NUT Hid Device");
+pub const DEVICE_DESCRIPTION: PCWSTR = w!("NUT HID Bridge");
 pub const PARENT_DEVICE_INSTANCE: PCWSTR = w!("HTREE\\ROOT\\0");
 
 pub const EVENT_SOURCE_KEY: &str =

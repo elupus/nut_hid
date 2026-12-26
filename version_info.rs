@@ -13,7 +13,7 @@ pub fn compile(description: &str) -> std::io::Result<()> {
         .fold(0, |number, part| number << 16 | u64::from(part));
 
     WindowsResource::new()
-        .set("ProductName", "NUT HID")
+        .set("ProductName", "NUT HID Bridge")
         .set("FileDescription", description)
         .set("CompanyName", "MLC Microline Consulting AB")
         .set("ProductVersion", &version)
