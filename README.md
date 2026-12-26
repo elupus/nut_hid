@@ -35,8 +35,8 @@ It consists of a User-Mode Driver Framework (UMDF) driver, which looks like a UP
    the version you installed:
 
    ```bat
-   certutil -delstore Root "nut_hid v1.2.3"
-   certutil -delstore TrustedPublisher "nut_hid v1.2.3"
+   certutil -delstore Root "NUT HID Bridge v1.2.3"
+   certutil -delstore TrustedPublisher "NUT HID Bridge v1.2.3"
    ```
 
 2. **Install the driver:**

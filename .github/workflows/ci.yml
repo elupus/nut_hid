@@ -49,7 +49,7 @@ jobs:
           $version = $env:NUT_HID_VERSION ? "v$env:NUT_HID_VERSION" : $env:GITHUB_SHA.Substring(0, 7)
           $certificate = New-SelfSignedCertificate `
             -Type CodeSigningCert `
-            -Subject "CN=nut_hid $version" `
+            -Subject "CN=NUT HID Bridge $version" `
             -CertStoreLocation Cert:\CurrentUser\My `
             -KeyExportPolicy NonExportable `
             -NotAfter (Get-Date).AddYears(10)
