@@ -82,6 +82,16 @@ It consists of a User-Mode Driver Framework (UMDF) driver, which looks like a UP
    nut_hid_cli uninstall
    ```
 
+## If the computer keeps shutting down
+
+If the UPS or the NUT server keeps reporting a critical battery or a forced shutdown, Windows can
+shut down again soon after each start. To stop it:
+
+1. Start Windows in Safe Mode, or without a network connection so the driver can't reach the NUT
+   server.
+2. Run `nut_hid_cli delete` as administrator.
+3. Start Windows normally. When the UPS and the NUT server are back to normal, run `create` again.
+
 ## Contributing
 
 See [CONTRIBUTING.md](https://github.com/elupus/nut_hid/blob/main/CONTRIBUTING.md) for how to build it.
