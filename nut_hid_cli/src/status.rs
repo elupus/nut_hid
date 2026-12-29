@@ -63,7 +63,7 @@ impl DevNode {
     }
 
     fn property(&self, key: &DEVPROPKEY) -> Option<Vec<u8>> {
-        let mut data = vec![0u8; 1024];
+        let mut data = vec![0u8; 8192];
         let mut len = data.len() as u32;
         let mut kind = DEVPROPTYPE::default();
         let result = unsafe {
@@ -100,6 +100,24 @@ impl DevNode {
         let host = self.string(&key(DEVPROP_NUTHID_KEY_HOST))?;
         let port = self.number(&key(DEVPROP_NUTHID_KEY_PORT))?;
         (backend == "nut").then_some((host, port as u16))
+    }
+
+    /// Manufacturer and model the driver last got from the UPS
+    fn saved_names(&self) -> [Option<String>; 2] {
+        let saved = self
+            .string(&key(DEVPROP_NUTHID_KEY_SAVED_STATE))
+            .unwrap_or_default();
+        let value = |name| {
+            saved
+                .lines()
+                .filter_map(|line| line.split_once('='))
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string())
+        };
+        [
+            value("ups.mfr").or(value("device.mfr")),
+            value("ups.model").or(value("device.model")),
+        ]
     }
 
     fn state(&self) -> String {
@@ -276,6 +294,16 @@ fn print_ups(hid: &File) {
     print_field("Battery", &format!("{charge}%{runtime}{last_known}"));
 }
 
+fn is_outdated(shown: &[Option<String>], saved: &[Option<String>]) -> bool {
+    /* the driver cuts long names, so only compare the start */
+    shown.iter().zip(saved).any(|(shown, saved)| {
+        saved.as_ref().is_some_and(|saved| {
+            let shown = shown.as_deref().unwrap_or_default();
+            shown.is_empty() || !saved.starts_with(shown)
+        })
+    })
+}
+
 pub fn status() -> Result<()> {
     let device = DevNode::find();
     print_driver(device.as_ref())?;
@@ -294,7 +322,13 @@ pub fn status() -> Result<()> {
             None => print_field("UPS", "unknown, can't open the device"),
         }
         if let Some(file) = device.open_child(&GUID_DEVICE_BATTERY, GENERIC_READ.0) {
-            battery::print_details(file);
+            let names = battery::print_details(file);
+            if names.is_some_and(|names| is_outdated(&names, &device.saved_names())) {
+                println!(
+                    "\nWindows shows old details of the UPS. To update them, run as administrator:\n  \
+                     nut_hid_cli reload"
+                );
+            }
         }
     }
     battery::warn_if_not_shutting_down();

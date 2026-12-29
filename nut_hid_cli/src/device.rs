@@ -8,8 +8,8 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::{
     SetupDiCreateDeviceInfoW, SetupDiOpenDeviceInfoW, SetupDiSetClassInstallParamsW,
     SetupDiSetDevicePropertyW, SetupDiSetDeviceRegistryPropertyW,
 };
-use windows::Win32::Foundation::{ERROR_NO_SUCH_DEVINST, HWND};
-use windows::core::{BOOL, Owned, PCWSTR, Result};
+use windows::Win32::Foundation::{ERROR_NO_SUCH_DEVINST, ERROR_NOT_FOUND, HWND};
+use windows::core::{BOOL, Error, Owned, PCWSTR, Result};
 
 use crate::constants::*;
 use crate::password;
@@ -165,6 +165,18 @@ pub fn create_permanent(properties: &PropertiesStore) -> Result<()> {
             return Err(err);
         }
     }
+    Ok(())
+}
+
+pub fn reload() -> Result<()> {
+    let Some(device) = Device::open(PERMANENT_INSTANCE_ID)? else {
+        return Err(Error::new(
+            ERROR_NOT_FOUND.to_hresult(),
+            "There is no virtual battery, run config first",
+        ));
+    };
+    device.restart()?;
+    println!("Virtual battery restarted");
     Ok(())
 }
 

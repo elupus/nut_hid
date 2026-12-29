@@ -51,7 +51,8 @@ It consists of a User-Mode Driver Framework (UMDF) driver, which looks like a UP
    nut_hid_cli config --backend nut --host <NUT_HOST> --port <NUT_PORT>
    ```
 
-   The battery is kept after a restart. Run `config` again to change its settings.
+   The battery is kept after a restart. Run `config` again to change its settings, or
+   `nut_hid_cli reload` to restart it with the same settings.
 
    Add `--username <NUT_USER>` to log in to the NUT server. Its primary then waits
    `HOSTSYNC` seconds before it cuts the power, so set that to longer than this computer needs

@@ -91,14 +91,13 @@ impl Default for Text {
     }
 }
 
-/// Windows only reads these when the device starts, so they can differ from what the UPS reports
-pub fn print_details(file: File) {
-    let Some(battery) = Battery::open(file) else {
-        return;
-    };
+/// Windows only reads these when the device starts, so they can differ from what the UPS reports.
+/// Returns the manufacturer and model
+pub fn print_details(file: File) -> Option<[Option<String>; 2]> {
+    let battery = Battery::open(file)?;
 
     let names = [BatteryManufactureName, BatteryDeviceName].map(|level| battery.text(level));
-    print_list("Model", names, " ");
+    print_list("Model", names.clone(), " ");
 
     let information: BATTERY_INFORMATION = battery.query(BatteryInformation).unwrap_or_default();
     let chemistry = String::from_utf8_lossy(&information.Chemistry)
@@ -128,6 +127,7 @@ pub fn print_details(file: File) {
         ],
         ", ",
     );
+    Some(names)
 }
 
 fn print_list<const N: usize>(name: &str, values: [Option<String>; N], separator: &str) {

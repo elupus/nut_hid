@@ -71,6 +71,9 @@ enum Commands {
     /// Set up the virtual battery, or change its settings
     Config(ConfigArgs),
 
+    /// Restart the virtual battery with its current settings
+    Reload,
+
     /// Delete the virtual battery and its settings
     Delete,
 
@@ -283,6 +286,7 @@ fn main() {
         Commands::Config(config_args) => config(config_args),
         Commands::Delete => device::delete(),
         Commands::Install { inf } => install::install(inf),
+        Commands::Reload => device::reload(),
         Commands::Report => report::report(),
         Commands::Status => status::status(),
         Commands::Uninstall => device::delete().and_then(|_| install::uninstall()),
