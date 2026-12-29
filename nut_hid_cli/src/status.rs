@@ -281,7 +281,7 @@ pub fn status() -> Result<()> {
     print_driver(device.as_ref())?;
 
     let Some(device) = device else {
-        print_field("Device", "not created");
+        print_field("Device", "not set up, run config");
         return Ok(());
     };
     let state = device.state();

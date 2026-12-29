@@ -45,13 +45,13 @@ It consists of a User-Mode Driver Framework (UMDF) driver, which looks like a UP
    nut_hid_cli install
    ```
 
-3. **Add a virtual device:**
+3. **Set up the virtual battery:**
 
    ```bat
-   nut_hid_cli create --backend nut --host <NUT_HOST> --port <NUT_PORT>
+   nut_hid_cli config --backend nut --host <NUT_HOST> --port <NUT_PORT>
    ```
 
-   The device is kept after a restart. Run `create` again to change its settings.
+   The battery is kept after a restart. Run `config` again to change its settings.
 
    Add `--username <NUT_USER>` to log in to the NUT server. Its primary then waits
    `HOSTSYNC` seconds before it cuts the power, so set that to longer than this computer needs
@@ -70,13 +70,13 @@ It consists of a User-Mode Driver Framework (UMDF) driver, which looks like a UP
    report. It has no passwords, and serial numbers are hidden, but look through it before you
    share it. It does have the names of your NUT server and NUT user.
 
-5. **Remove the virtual device:**
+5. **Remove the virtual battery:**
 
    ```bat
    nut_hid_cli delete
    ```
 
-6. **Remove the device and the driver:**
+6. **Remove the virtual battery and the driver:**
 
    ```bat
    nut_hid_cli uninstall
@@ -90,7 +90,7 @@ shut down again soon after each start. To stop it:
 1. Start Windows in Safe Mode, or without a network connection so the driver can't reach the NUT
    server.
 2. Run `nut_hid_cli delete` as administrator.
-3. Start Windows normally. When the UPS and the NUT server are back to normal, run `create` again.
+3. Start Windows normally. When the UPS and the NUT server are back to normal, run `config` again.
 
 ## Contributing
 

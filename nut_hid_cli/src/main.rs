@@ -42,16 +42,17 @@ struct Cli {
 }
 
 #[derive(Args)]
-struct CreateArgs {
-    /// Backend to use
-    #[arg(long, default_value = "dummy")]
+#[command(arg_required_else_help = true)]
+struct ConfigArgs {
+    /// Where the UPS data comes from, dummy and mini are only for testing
+    #[arg(long, value_parser = ["nut", "dummy", "mini"])]
     backend: String,
 
-    /// Host to connect to if supported
-    #[arg(long, default_value = "localhost")]
-    host: String,
+    /// NUT server to connect to
+    #[arg(long, required_if_eq("backend", "nut"))]
+    host: Option<String>,
 
-    /// Port to connect to if supported
+    /// Port of the NUT server
     #[arg(long, default_value_t = 3493)]
     port: u32,
 
@@ -61,16 +62,16 @@ struct CreateArgs {
     username: Option<String>,
 
     /// Create a temporary device and remove it after this many seconds
-    #[arg(long)]
+    #[arg(long, hide = true)]
     delay: Option<u64>,
 }
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Create the device, or change the settings of it
-    Create(CreateArgs),
+    /// Set up the virtual battery, or change its settings
+    Config(ConfigArgs),
 
-    /// Delete the created device
+    /// Delete the virtual battery and its settings
     Delete,
 
     /// Install the driver and remove other versions of it
@@ -79,10 +80,10 @@ enum Commands {
         inf: Option<PathBuf>,
     },
 
-    /// Delete the created device and remove the driver
+    /// Delete the virtual battery and remove the driver
     Uninstall,
 
-    /// Show the driver, the device and what the UPS reports
+    /// Show the driver, the virtual battery and what the UPS reports
     Status,
 
     /// Show everything useful for a bug report
@@ -163,10 +164,11 @@ impl HswDevice {
     }
 }
 
-fn create(args: CreateArgs) -> windows::core::Result<()> {
+fn config(args: ConfigArgs) -> windows::core::Result<()> {
     let mut properties = PropertiesStore::new();
+    let host = args.host.unwrap_or_default();
 
-    properties.add_string(DEVPROP_NUTHID_GUID, DEVPROP_NUTHID_KEY_HOST, &args.host);
+    properties.add_string(DEVPROP_NUTHID_GUID, DEVPROP_NUTHID_KEY_HOST, &host);
     properties.add_string(
         DEVPROP_NUTHID_GUID,
         DEVPROP_NUTHID_KEY_BACKEND,
@@ -183,7 +185,7 @@ fn create(args: CreateArgs) -> windows::core::Result<()> {
     properties.add_string(DEVPROP_NUTHID_GUID, DEVPROP_NUTHID_KEY_SAVED_STATE, "");
 
     let location = if args.backend == "nut" {
-        format!("{}:{}", args.host, args.port)
+        format!("{}:{}", host, args.port)
     } else {
         args.backend.clone()
     };
@@ -278,7 +280,7 @@ fn main() {
     let args = Cli::parse();
 
     let result = match args.command {
-        Commands::Create(create_args) => create(create_args),
+        Commands::Config(config_args) => config(config_args),
         Commands::Delete => device::delete(),
         Commands::Install { inf } => install::install(inf),
         Commands::Report => report::report(),
