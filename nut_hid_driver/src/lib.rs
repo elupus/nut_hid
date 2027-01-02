@@ -14,7 +14,6 @@ use wdk_sys::{
     WDFOBJECT, WDFQUEUE, WDFREQUEST, call_unsafe_wdf_function_binding,
 };
 
-mod backports;
 mod constants;
 mod hid;
 mod logger;

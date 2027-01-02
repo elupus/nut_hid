@@ -15,7 +15,6 @@ use wdk_sys::{
     STATUS_UNSUCCESSFUL, WDF_DEVICE_PROPERTY_DATA,
 };
 
-use crate::backports::from_utf16le_lossy;
 use std::mem::ManuallyDrop;
 
 pub fn wdf_object_attributes_init() -> WDF_OBJECT_ATTRIBUTES {
@@ -248,7 +247,7 @@ pub fn wdf_device_query_property_string(
         return Err(STATUS_BAD_DATA);
     }
 
-    let result = from_utf16le_lossy(&data);
+    let result = String::from_utf16le_lossy(&data);
 
     match result.split_once(char::from(0)) {
         Some((result, _)) => {

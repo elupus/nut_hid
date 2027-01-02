@@ -2,6 +2,7 @@
 name = "nut_hid_driver"
 version.workspace = true
 edition.workspace = true
+rust-version = "1.98"
 
 [dependencies]
 log = "0.4.35"
